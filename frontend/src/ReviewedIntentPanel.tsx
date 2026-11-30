@@ -71,7 +71,7 @@ export default function ReviewedIntentPanel({ trip, row, accountId, sessionMode,
   const mine = people.filter(person => person.userId === accountId).map(person => person.id);
   const personName = (id?: string) => history?.reports?.find(report => report.actual_payer_person_id === id)?.payer_snapshot?.name
     ?? history?.reports?.find(report => report.actual_receiver_person_id === id)?.recipient_snapshot?.name
-    ?? people.find(person => person.id === id)?.name ?? 'Historical person (name unavailable)';
+    ?? people.find(person => person.id === id)?.name ?? 'Historical person (name not recorded)';
   const mayReport = (walletId: string) => isAdmin || canRecordPayment(trip, walletId, accountId,
     trip.members.map(wallet => ({ ...wallet, family_member_user_ids: wallet.family_member_user_ids ?? undefined })));
   const terminal = ['applied', 'reversed'].includes(row.allocation_status) || ['canceled', 'expired', 'rejected'].includes(row.status);
@@ -106,9 +106,9 @@ export default function ReviewedIntentPanel({ trip, row, accountId, sessionMode,
     if (!fresh.review_context) {
       const effects = await completeCoverage(trip.id, { authToken: token, signal });
       if (!valid()) return;
-      if (!validCoverage(effects)) throw new Error('The affected shares are unavailable. Refresh or open financial review.');
+      if (!validCoverage(effects)) throw new Error('The affected shares could not be loaded. Refresh or open financial review.');
       Object.entries(effects.details ?? {}).forEach(([id, detail]) => detail.participants.forEach(person => {
-        labels[person.id] = `${expenseNames[id] ?? 'Historical expense (name unavailable)'} · ${person.person_name ?? 'Historical participant (name unavailable)'}`;
+        labels[person.id] = `${expenseNames[id] ?? 'Historical expense (name not recorded)'} · ${person.person_name ?? 'Historical participant (name not recorded)'}`;
       }));
     }
     setShareLabels(labels); setReview(next); setReason(''); setReference('');
@@ -133,7 +133,7 @@ export default function ReviewedIntentPanel({ trip, row, accountId, sessionMode,
       if (!valid()) return;
       if (action === 'start') {
         const handoff = (result as ReviewedIntent & { handoff?: { upi_id: string; inr_amount: string; recipient_name: string } }).handoff;
-        if (!handoff) throw new Error('Sending details are unavailable. Refresh this report.');
+        if (!handoff) throw new Error('Sending details could not be loaded. Refresh this report.');
         if (!valid()) return;
         waitingForReturn.current = !!app; sawBackground.current = false;
         const launched = app ? await copyAndLaunchUpiApp(handoff.upi_id, app, { isCurrent: valid }) : await copyUpiId(handoff.upi_id);
@@ -172,7 +172,7 @@ export default function ReviewedIntentPanel({ trip, row, accountId, sessionMode,
           {apps.map(app => <Button key={app.id} label={`Review and open ${app.label}`} variant="secondary" disabled={blocked}
             onPress={() => openReview({ action: 'start', legId: leg.id, label: `Copy and open ${app.label}`, app })} testID={`settlement-upi-open-${leg.id}-${app.id}`} />)}
           {!apps.length && <T>{appStatus === 'discovery_failed' ? 'Payment apps could not be checked.'
-            : appStatus === 'checking' ? 'Checking available payment apps.' : appStatus === 'unsupported' ? 'Opening payment apps is unavailable on this platform.'
+            : appStatus === 'checking' ? 'Checking available payment apps.' : appStatus === 'unsupported' ? 'Open your payment app separately on this platform.'
             : 'No supported app is available here.'} Review and copy the address, then complete payment manually.</T>}
         </>}
         <T>Check the payment app or bank before sending again. An expired or interrupted handoff does not prove that money was not sent.</T>
@@ -207,17 +207,17 @@ export default function ReviewedIntentPanel({ trip, row, accountId, sessionMode,
       <T variant="h4">{review.label}</T>
       {row.cash_legs.filter(leg => !review.legId || leg.id === review.legId).map(leg => <T key={leg.id}>{personName(leg.actual_payer_person_id)} → {personName(leg.actual_receiver_person_id)}: {settlementMoney(leg.amount, trip.currency)} · {row.method.toUpperCase()}{leg.dependency ? ' · Dependent payment' : ''}</T>)}
       {review.action === 'start' && <>
-        <T>Recipient UPI: {handoffReport?.upi_id_snapshot ?? 'Unavailable — refresh the receiving details'}</T>
-        <T>Send exactly {handoffReport?.amount_paise != null ? settlementMoney(String(handoffReport.amount_paise / 100), 'INR') : 'the reviewed INR amount (unavailable)'}.</T>
-        {trip.currency !== 'INR' && <T>Locked conversion rate: {handoffReport?.conversion_snapshot?.rate ?? 'Unavailable'} · effective date: {handoffReport?.conversion_snapshot?.effective_date ?? 'Unavailable'}</T>}
+        <T>Recipient UPI: {handoffReport?.upi_id_snapshot ?? 'Refresh the receiving details'}</T>
+        <T>Send exactly {handoffReport?.amount_paise != null ? settlementMoney(String(handoffReport.amount_paise / 100), 'INR') : 'the reviewed INR amount (refresh to view)'}.</T>
+        {trip.currency !== 'INR' && <T>Locked conversion rate: {handoffReport?.conversion_snapshot?.rate ?? 'Not recorded'} · effective date: {handoffReport?.conversion_snapshot?.effective_date ?? 'Not recorded'}</T>}
         <T>Paste the copied ID, verify the recipient, enter the displayed INR amount, and authorize inside your payment app. Copying, launching, or returning never confirms receipt.</T>
       </>}
       {review.action !== 'start' && handoffReport && <>
-        <T>Reported at: {handoffReport.awaiting_confirmation_at ?? 'Not yet reported'} · Reporting actor: {handoffReport.reporting_actor_snapshot?.name ?? history?.action_history?.find(action => action.actor_user_id === handoffReport.reported_by)?.actor_name_snapshot ?? (handoffReport.reported_by === accountId ? 'You' : 'Name unavailable')}</T>
+        <T>Reported at: {handoffReport.awaiting_confirmation_at ?? 'Not yet reported'} · Reporting actor: {handoffReport.reporting_actor_snapshot?.name ?? history?.action_history?.find(action => action.actor_user_id === handoffReport.reported_by)?.actor_name_snapshot ?? (handoffReport.reported_by === accountId ? 'You' : 'Name not recorded')}</T>
         <T>Transaction reference: {handoffReport.transaction_reference || 'Not provided'} · Payment note: {handoffReport.note || 'Not provided'}. This is user-entered evidence; check actual receipt before approval.</T>
       </>}
-      {row.plan.allocation_lines?.map((line, i) => <T key={i}>{shareLabels?.[line.share_id ?? ''] ?? 'Historical share (details unavailable)'}: {settlementMoney(line.amount, trip.currency)} · {line.kind === 'approved_offset' ? 'Proposed offset' : 'Reviewed allocation'}</T>)}
-      {history?.review_context?.map((line, i) => <T variant="caption" key={`context-${i}`}>Frozen share: {line.person_name ?? 'Participant unavailable'} · {settlementMoney(line.original_share, trip.currency)}</T>)}
+      {row.plan.allocation_lines?.map((line, i) => <T key={i}>{shareLabels?.[line.share_id ?? ''] ?? 'Historical share (refresh for details)'}: {settlementMoney(line.amount, trip.currency)} · {line.kind === 'approved_offset' ? 'Proposed offset' : 'Reviewed allocation'}</T>)}
+      {history?.review_context?.map((line, i) => <T variant="caption" key={`context-${i}`}>Frozen share: {line.person_name ?? 'Participant not recorded'} · {settlementMoney(line.original_share, trip.currency)}</T>)}
       {row.plan.allocation_lines?.some(line => !shareLabels?.[line.share_id ?? '']) && <T>Some affected historical shares cannot be identified. Receipt may still be recorded as credit; use financial review to resolve allocations.</T>}
       <T>{row.mode === 'offset' ? 'No money transferred. Approval applies only these exact offsets.' : review.action === 'report_paid'
         ? 'This reports money you already sent. It does not confirm receipt.' : 'Only this reviewed plan applies. Confirming receipt records money received; dependent shares may still await approval.'}</T>
@@ -236,10 +236,10 @@ export default function ReviewedIntentPanel({ trip, row, accountId, sessionMode,
       const detail = await api<ReviewedIntent>(`/trips/${trip.id}/settlement-intents/${row.id}`, { authToken: token, signal });
       if (valid()) setHistory(detail);
     })} testID={`settlement-history-${row.id}`} />}
-    {history?.action_history?.map((action, i) => <T variant="caption" key={i}>{action.actor_name_snapshot ?? 'Recorded actor'} · {action.actor_role ?? 'Authority unavailable'} · {action.operation ?? 'Recorded action'} · {action.created_at ?? ''}{action.request?.reason ? ` · ${action.request.reason}` : ''}</T>)}
+    {history?.action_history?.map((action, i) => <T variant="caption" key={i}>{action.actor_name_snapshot ?? 'Recorded actor'} · {action.actor_role ?? 'Authority not recorded'} · {action.operation ?? 'Recorded action'} · {action.created_at ?? ''}{action.request?.reason ? ` · ${action.request.reason}` : ''}</T>)}
     {history?.reports?.map((report, i) => <View key={report.id ?? i} style={{ gap: SPACING.xs }}>
-      <T variant="caption">Reported payment: {report.payer_snapshot?.name ?? 'Payer unavailable'} → {report.recipient_snapshot?.name ?? 'Recipient unavailable'} · {report.awaiting_confirmation_at ?? 'Not yet reported'}</T>
-      <T variant="caption">Reporting actor: {report.reporting_actor_snapshot?.name ?? history.action_history?.find(action => action.actor_user_id === report.reported_by)?.actor_name_snapshot ?? (report.reported_by === accountId ? 'You' : 'Name unavailable')}. Covered people are listed in the reviewed allocation.</T>
+      <T variant="caption">Reported payment: {report.payer_snapshot?.name ?? 'Payer not recorded'} → {report.recipient_snapshot?.name ?? 'Recipient not recorded'} · {report.awaiting_confirmation_at ?? 'Not yet reported'}</T>
+      <T variant="caption">Reporting actor: {report.reporting_actor_snapshot?.name ?? history.action_history?.find(action => action.actor_user_id === report.reported_by)?.actor_name_snapshot ?? (report.reported_by === accountId ? 'You' : 'Name not recorded')}. Covered people are listed in the reviewed allocation.</T>
       <T variant="caption">Transaction reference: {report.transaction_reference || 'Not provided'} · Note: {report.note || 'Not provided'}. User-entered evidence is not bank verification.</T>
     </View>)}
     {isAdmin && <Button label="Open financial review" variant="ghost" onPress={onAdminReview} testID={`settlement-review-${row.id}`} />}

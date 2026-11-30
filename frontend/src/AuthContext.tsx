@@ -205,7 +205,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Online authentication remains usable. An unreadable local store is never reset here.
       if (generation === authGeneration.current) {
-        setOfflineStorageError('Offline storage is unavailable. Your saved local data was not cleared.');
+        setOfflineStorageError('Offline storage could not be opened. Your saved local data was not cleared.');
       }
     }
   }, []);
@@ -401,7 +401,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         cached = await offlineStore.getIdentity(claims.userId);
       } catch {
-        setOfflineStorageError('Offline storage is unavailable. Your saved local data was not cleared.');
+        setOfflineStorageError('Offline storage could not be opened. Your saved local data was not cleared.');
       }
     }
     if (generation !== authGeneration.current) return;

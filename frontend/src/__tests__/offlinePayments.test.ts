@@ -77,7 +77,7 @@ it('rejects an excessive, fractional, or stale suggested payment before saving',
 it('requires a previously verified payment protocol and never claims an unsuccessful local save', async () => {
   const item = makePaymentOutboxItem('receiver-user', trip, balances, pair, 20, '', 123, uuid);
   store.getPaymentProtocolVersion.mockResolvedValueOnce(0);
-  await expect(capturePayment(item)).rejects.toThrow('Payment sync is unavailable');
+  await expect(capturePayment(item)).rejects.toThrow('Payment sync needs a connection');
   expect(store.enqueueOutbox).not.toHaveBeenCalled();
   store.enqueueOutbox.mockRejectedValueOnce(new Error('disk full'));
   await expect(capturePayment(item)).rejects.toThrow('disk full');

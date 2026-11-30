@@ -52,7 +52,7 @@ describe('TripListCard responsive layout', () => {
     expect(tripCardAccessibilityLabel('Goa', tripBalanceState(0), 'INR'))
       .toBe('Goa, settled');
     expect(tripCardAccessibilityLabel('Offline trip', tripBalanceState(null), 'USD'))
-      .toBe('Offline trip, balance unavailable');
+      .toBe('Offline trip, connect to refresh balance');
   });
 
   it('keeps the exact amount and selects the largest existing type token that fits', () => {

@@ -1,4 +1,3 @@
-import { Platform } from 'react-native';
 import { ApiError, api, readExpenses } from './api';
 import { offlineStore } from './offlineStore';
 import type { Snapshot, TripReadBundle } from './offlineStore.shared';
@@ -11,6 +10,8 @@ export type ReadResult<T> = {
   error?: string;
   cacheError?: boolean;
   authoritativeError?: boolean;
+  failure?: 'offline' | 'server' | 'rate_limited' | 'access' | 'other';
+  retryAfterMs?: number;
 };
 
 export type DashboardOverview<TTrip> = {
@@ -27,7 +28,6 @@ export type CompleteTrip<TTrip, TExpense, TBalances, TSpend, TPayment> = {
   payments: TPayment[];
 };
 
-const cacheAvailable = () => Platform.OS === 'android';
 const request = <T,>(path: string) => api<T>(path, { timeoutMs: 10_000 });
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -108,13 +108,40 @@ function transient(error: unknown): boolean {
     || (error.code === 'http' && (error.status === 429 || (error.status ?? 0) >= 500));
 }
 
+function failureDetails(error: unknown): Pick<ReadResult<unknown>, 'failure' | 'retryAfterMs'> {
+  if (isApiError(error)) {
+    if (error.code === 'network' || error.code === 'timeout') return { failure: 'offline' };
+    if (authoritativeError(error)) return { failure: 'access' };
+    if (error.code === 'http' && error.status === 429) {
+      return { failure: 'rate_limited', retryAfterMs: error.retryAfterMs };
+    }
+    if (error.code === 'http' && (error.status ?? 0) >= 500) return { failure: 'server' };
+  }
+  return { failure: 'other' };
+}
+
+export function readFailureTitle(result: Pick<ReadResult<unknown>, 'failure'> | null): string {
+  switch (result?.failure) {
+    case 'offline': return "You're offline";
+    case 'server': return 'Reconnecting to server';
+    case 'rate_limited': return 'Please wait a moment';
+    case 'access': return 'Check your access';
+    default: return 'Could not load this view';
+  }
+}
+
+export function failedRead(error: unknown): ReadResult<never> {
+  return { data: null, source: 'unavailable', fetchedAt: null,
+    error: failureMessage(error), authoritativeError: authoritativeError(error), ...failureDetails(error) };
+}
+
 function authoritativeError(error: unknown): boolean {
   return isApiError(error) && error.code === 'http'
     && (error.status === 401 || error.status === 403 || error.status === 404);
 }
 
 function failureMessage(error: unknown): string {
-  if (isApiError(error) && error.status === 403) return 'Access to this group is unavailable.';
+  if (isApiError(error) && error.status === 403) return 'You no longer have access to this group.';
   if (isApiError(error) && error.status === 404) return 'This group is no longer available.';
   if (isApiError(error) && error.status === 401) return 'Sign in again to open this group.';
   if (isApiError(error) && error.code === 'http') {
@@ -122,7 +149,10 @@ function failureMessage(error: unknown): string {
     if (error.status === 429) return 'Too many requests. Wait a moment, then try again.';
     return error.message || 'This view could not be loaded. Please try again.';
   }
-  return 'No saved copy is available. Open this view while connected, then try again.';
+  if (isApiError(error) && (error.code === 'network' || error.code === 'timeout')) {
+    return 'Check your connection and try again. A saved copy will appear here after a successful refresh.';
+  }
+  return 'This view could not be loaded. Please try again.';
 }
 
 function isApiError(error: unknown): error is ApiError {
@@ -147,29 +177,26 @@ async function cached<T>(
   read: () => Promise<Snapshot | null>,
   error: unknown,
 ): Promise<ReadResult<T>> {
-  if (!cacheAvailable() || !transient(error)) {
-    return { data: null, source: 'unavailable', fetchedAt: null,
-      error: failureMessage(error), authoritativeError: authoritativeError(error) };
-  }
+  if (!transient(error)) return failedRead(error);
   try {
     const snapshot = await read();
-    if (snapshot) return { data: normalizeBundle(snapshot.payload) as T, source: 'cache', fetchedAt: snapshot.fetchedAt };
+    if (snapshot) return { data: normalizeBundle(snapshot.payload) as T, source: 'cache',
+      fetchedAt: snapshot.fetchedAt, ...failureDetails(error) };
   } catch {
-    return { data: null, source: 'unavailable', fetchedAt: null,
-      error: 'Saved data could not be read on this device.', cacheError: true };
+    return { ...failedRead(error),
+      error: 'Saved data could not be read on this device. Reconnect and try again.', cacheError: true };
   }
-  return { data: null, source: 'unavailable', fetchedAt: null, error: failureMessage(error) };
+  return failedRead(error);
 }
 
 async function save(read: () => Promise<void>): Promise<boolean> {
-  if (!cacheAvailable()) return true;
   try { await read(); return true; } catch { return false; }
 }
 
 export async function loadTripList<TTrip>(
   accountId: string, preferCache = false,
 ): Promise<ReadResult<TTrip[]>> {
-  if (preferCache && cacheAvailable()) {
+  if (preferCache) {
     return cached<TTrip[]>(
       () => offlineStore.getAccountReadSnapshot(accountId, 'trip_list'), { code: 'network' });
   }
@@ -177,9 +204,10 @@ export async function loadTripList<TTrip>(
     const response = await request<unknown>('/trips');
     if (!Array.isArray(response)) throw new Error('Invalid group list response');
     const trips = response as TTrip[];
-    const safeTrips = cacheAvailable() ? response.map(sanitizeTrip) : trips;
     const fetchedAt = Date.now();
     const saved = await save(async () => {
+      // A cache validation/storage failure must never discard a successful live response.
+      const safeTrips = response.map(sanitizeTrip);
       const prior = await offlineStore.getAccountReadSnapshot(accountId, 'trip_list');
       if (prior && Array.isArray(prior.payload)) {
         const currentIds = new Set(safeTrips.map((item) => (item as { id: string }).id));
@@ -212,17 +240,16 @@ export async function loadDashboardOverview<TTrip>(
       () => offlineStore.getAccountReadSnapshot(accountId, 'dashboard_overview'), error);
   }
   if (list.source !== 'live' || !list.data) {
-    if (list.authoritativeError) {
-      return { data: null, source: 'unavailable', fetchedAt: null,
-        error: list.error, authoritativeError: true };
+    if (list.authoritativeError || (list.source === 'unavailable' && list.failure === 'other')) {
+      return { ...list, data: null };
     }
     const previous = await cached<DashboardOverview<TTrip>>(
       () => offlineStore.getAccountReadSnapshot(accountId, 'dashboard_overview'),
       { code: 'network' });
-    if (previous.data) return previous;
+    if (previous.data) return { ...previous, failure: list.failure, retryAfterMs: list.retryAfterMs };
     return { data: list.data ? { trips: list.data, balances: null } : null,
       source: list.source, fetchedAt: list.fetchedAt, error: list.error,
-      cacheError: list.cacheError };
+      cacheError: list.cacheError, failure: list.failure, retryAfterMs: list.retryAfterMs };
   }
   const trips = list.data;
   const results = await Promise.allSettled(trips.map((trip) => {
@@ -242,7 +269,7 @@ export async function loadDashboardOverview<TTrip>(
     }
     try {
       const balance = resolveUserTripBalance(result.value, accountId);
-      if (balance === null) throw new Error('Personal balance unavailable');
+      if (balance === null) throw new Error('Personal balance could not be resolved');
       balances[(trips[index] as { id: string }).id] = {
         currency: result.value.currency || (trips[index] as { currency: string }).currency,
         balance,
@@ -255,29 +282,30 @@ export async function loadDashboardOverview<TTrip>(
     if (authoritativeError(failed)) {
       if (isApiError(failed) && failed.status === 401) {
         return { data: null, source: 'unavailable', fetchedAt: null,
-          error: failureMessage(failed), authoritativeError: true };
+          error: failureMessage(failed), authoritativeError: true, ...failureDetails(failed) };
       }
       const visibleTrips = trips.filter((trip) =>
         !inaccessibleTripIds.includes((trip as { id: string }).id));
       return { data: { trips: visibleTrips, balances: null }, source: 'live',
-        fetchedAt: list.fetchedAt, error: failureMessage(failed), cacheError: list.cacheError };
+        fetchedAt: list.fetchedAt, error: failureMessage(failed), cacheError: list.cacheError,
+        ...failureDetails(failed) };
     }
     const previous = await cached<DashboardOverview<TTrip>>(
       () => offlineStore.getAccountReadSnapshot(accountId, 'dashboard_overview'), failed);
     if (previous.data) return previous;
     return { data: { trips, balances: null }, source: 'live', fetchedAt: list.fetchedAt,
-      error: 'Balance unavailable until a complete refresh succeeds.', cacheError: list.cacheError };
+      error: 'Connect and refresh to see your confirmed balance.', cacheError: list.cacheError,
+      ...failureDetails(failed) };
   }
   const fetchedAt = Date.now();
   const overview = { trips, balances };
   const saved = await save(() => offlineStore.putAccountReadSnapshot(accountId,
-    'dashboard_overview', { payload: { trips: cacheAvailable() ? trips.map(sanitizeTrip) : trips,
+    'dashboard_overview', { payload: { trips: trips.map(sanitizeTrip),
       balances }, fetchedAt }));
   return { data: overview, source: 'live', fetchedAt, cacheError: list.cacheError || !saved };
 }
 
 async function forgetTrip(accountId: string, tripId: string): Promise<void> {
-  if (!cacheAvailable()) return;
   try {
     await offlineStore.removeTripReadData(accountId, tripId);
     for (const kind of ['trip_list', 'dashboard_overview'] as const) {
@@ -308,7 +336,7 @@ export async function loadTripReadBundle<TTrip, TExpense, TBalances, TSpend, TPa
   tripId: string,
   preferCache = false,
 ): Promise<ReadResult<CompleteTrip<TTrip, TExpense, TBalances, TSpend, TPayment>>> {
-  if (preferCache && cacheAvailable()) {
+  if (preferCache) {
     return cached(() => offlineStore.getTripReadBundle(accountId, tripId), { code: 'network' });
   }
   const paths = [
@@ -328,7 +356,7 @@ export async function loadTripReadBundle<TTrip, TExpense, TBalances, TSpend, TPa
       await forgetTrip(accountId, tripId);
     }
     return { data: null, source: 'unavailable', fetchedAt: null,
-      error: failureMessage(accessFailure), authoritativeError: true };
+      error: failureMessage(accessFailure), authoritativeError: true, ...failureDetails(accessFailure) };
   }
   if (failures.length) {
     return cached(() => offlineStore.getTripReadBundle(accountId, tripId), failures[0]);

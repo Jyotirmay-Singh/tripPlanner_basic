@@ -131,7 +131,7 @@ function handoffErrorMessage(error: unknown): string {
     case 'wrong_payer':
       return 'Only the account linked to the current payer can continue.';
     case 'conversion_unavailable':
-      return 'INR conversion is unavailable right now. Try reviewing again.';
+      return 'INR conversion needs a refresh. Try reviewing again.';
     case 'active_attempt_owned_by_another_payer':
       return 'A UPI payment is already pending. The initiating payer must resume it.';
     default:
@@ -871,7 +871,7 @@ export default function UpiPaymentSheet({
                 {preview.quote.stale ? (
                   <Card variant="muted" style={styles.rateCard} testID="upi-stale-warning">
                     <T color={colors.warning} variant="h4">Cached rate may be outdated</T>
-                    <T muted>The live provider was unavailable, so this quote uses a recent cached rate.</T>
+                    <T muted>The live provider could not be reached, so this quote uses a recent cached rate.</T>
                   </Card>
                 ) : null}
 

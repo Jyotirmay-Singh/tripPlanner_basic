@@ -23,7 +23,7 @@ jest.mock('../../AuthContext', () => ({ useAuth: () => ({
 jest.mock('../../ThemeContext', () => ({ useTheme: () => ({
   colors: new Proxy({}, { get: () => '#123456' }),
 }) }));
-jest.mock('../../offlineReads', () => ({ loadDashboardOverview: async () => ({
+jest.mock('../../offlineReads', () => ({ readFailureTitle: () => 'Could not load this view', loadDashboardOverview: async () => ({
   source: 'live', fetchedAt: 100, data: { trips: [], balances: null },
 }) }));
 jest.mock('../../offlineStore', () => ({ offlineStore: {

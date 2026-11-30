@@ -32,7 +32,7 @@ export const BALANCE_COPY = {
   owed: "You're owed",
   owe: 'You owe',
   settled: 'Settled',
-  unavailable: 'Balance unavailable',
+  unavailable: 'Connect to refresh',
 } as const;
 
 export type TripBalanceState =

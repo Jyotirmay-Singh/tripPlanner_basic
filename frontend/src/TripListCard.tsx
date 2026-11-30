@@ -96,7 +96,7 @@ export function tripCardAccessibilityLabel(
   currency: string,
 ): string {
   if (balance.kind === 'settled') return `${title}, settled`;
-  if (balance.kind === 'unavailable') return `${title}, balance unavailable`;
+  if (balance.kind === 'unavailable') return `${title}, connect to refresh balance`;
   return `${title}, ${balance.label.toLowerCase()} ${formatAccessibleMoney(balance.amount, { currency })}`;
 }
 

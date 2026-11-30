@@ -52,8 +52,11 @@ and pending entries. See [the integration report](docs/releases/android-1.0.0-bu
   in airplane mode. Dashboard, Groups, and the Add picker can show their saved lists. A small
   dismissible offline notice explains available features when tapped. Amounts and payment
   suggestions remain the last server-confirmed values.
-  If a view was never saved completely, it says unavailable instead of showing a zero balance or an
-  empty history. Reconnect and open that view to refresh it. Saved confirmed copies can be removed
+  If a view was never saved completely, it shows an offline or reconnecting notice with **Retry**;
+  unknown balances remain blank. Dashboard, Groups, the group picker, group details and Settle Up
+  retry interrupted reads while the page is open and when the connection returns. Existing saved
+  data stays visible, and confirmed access errors still require signing in or restoring access.
+  Reconnect and open the view to refresh it. Saved confirmed copies can be removed
   after 30 days. A group copy needed for an unresolved local action is retained. Reopen the group
   online to refresh its copy.
 - **Android offline saves (in compatible standalone builds):** open the
@@ -67,8 +70,11 @@ and pending entries. See [the integration report](docs/releases/android-1.0.0-bu
   A budget or membership conflict remains saved under **Needs review**. A foreign-currency amount
   stays in its original currency with **Conversion review needed** until you approve a server quote
   after reconnecting. Receipt upload is available through **Edit Transaction** after sync.
-  New groups, membership changes, and UPI payments require a connection. Web and iOS require a
-connection for group data. See the launch handoff for dated build acceptance; an installed
+  New groups, membership changes, and UPI payments require a connection. Web and iOS keep sanitized
+confirmed group reads in memory for the current signed-in session so a temporary interruption does
+not erase them. Reloading or closing the app, signing out, or switching accounts clears these copies;
+a connection is needed to load them again. Web/iOS financial changes still require a connection.
+See the launch handoff for dated build acceptance; an installed
 APK retains its own capabilities until updated. Final Play acceptance remains pending.
 - Android automatic backup is disabled for this app's local financial cache. If any build has
   pending actions, avoid uninstalling the app or clearing its storage before they sync. Uninstall,

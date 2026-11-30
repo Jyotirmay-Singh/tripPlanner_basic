@@ -19,7 +19,7 @@ jest.mock('expo-router', () => {
   return {
     useRouter: () => ({ push: jest.fn() }),
     // Run the focus callback once on mount so the screen's load() fires (and only once).
-    useFocusEffect: (cb: any) => { R.useEffect(() => { cb(); }, []); },
+    useFocusEffect: (cb: any) => { R.useEffect(() => cb(), []); },
   };
 });
 jest.mock('../../T', () => {

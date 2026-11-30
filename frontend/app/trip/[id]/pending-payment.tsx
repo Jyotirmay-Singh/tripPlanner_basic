@@ -66,7 +66,7 @@ export default function PendingPaymentDetail() {
       const scheduled = item.state === 'awaiting_reconcile'
         ? (syncCoordinator.wake(user.id, item.clientMutationId), true)
         : await syncCoordinator.retry(user.id, item.clientMutationId);
-      if (!scheduled) throw new Error('Retry unavailable');
+      if (!scheduled) throw new Error('Retry could not be started');
     } catch {
       toast.show('Could not schedule a retry. This record remains saved.', 'error');
     } finally { setBusy(false); }
@@ -86,7 +86,7 @@ export default function PendingPaymentDetail() {
 
   if (!loaded) return <Screen><T>Loading pending payment…</T></Screen>;
   if (readError || !item) return <Screen><EmptyState icon="alert"
-    title="Pending payment unavailable"
+    title="Pending payment not found"
     body={readError ? 'Saved payments could not be read on this device.'
       : 'This pending payment is no longer here.'} /></Screen>;
 

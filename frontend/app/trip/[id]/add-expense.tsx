@@ -7,7 +7,7 @@ import {
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { api, uploadReceipt } from '../../../src/api';
-import { loadTripReadBundle, type CompleteTrip, type ReadResult } from '../../../src/offlineReads';
+import { failedRead, loadTripReadBundle, readFailureTitle, type CompleteTrip, type ReadResult } from '../../../src/offlineReads';
 import { offlineStore } from '../../../src/offlineStore';
 import { captureExpense, expenseCaptureActive, makeExpenseOutboxItem,
   type ExpenseCreatePayload, type PendingExpense } from '../../../src/offlineExpenses';
@@ -56,6 +56,8 @@ export default function AddExpense() {
   const [storedRead, setRead] = useState<ReadResult<CompleteTrip<Trip, { amount: number }, unknown, unknown, unknown>> | null>(null);
   const [readAccountId, setReadAccountId] = useState<string | null>(null);
   const formScope = useRef<string | null>(null);
+  const [readAttempt, setReadAttempt] = useState(0);
+  const retryRead = useCallback(() => { setReadAttempt(attempt => attempt + 1); }, []);
   const trip = readAccountId === user?.id ? storedTrip : null;
   const read = readAccountId === user?.id ? storedRead : null;
   const [expenseCurrency, setExpenseCurrency] = useState('INR');
@@ -116,13 +118,13 @@ export default function AddExpense() {
       setReviewItem(null); setReviewError(null); draftRef.current = null;
     }
     void loadTripReadBundle<Trip, { amount: number }, unknown, unknown, unknown>(
-      user.id, id, sessionMode === 'offline',
+      user.id, id, sessionMode === 'offline' && readAttempt === 0,
     )
       .then(async (result) => {
         if (!active) return;
         setReadAccountId(user.id);
         setRead(result);
-        if (!result.data) { setTrip(null); return; }
+        if (!result.data) { formScope.current = null; setTrip(null); return; }
         const t = result.data.trip;
         setTrip(t);
         if (newScope) setExpenseCurrency(t.currency || 'INR');
@@ -181,15 +183,15 @@ export default function AddExpense() {
           }
         }
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (active) {
+          formScope.current = null;
           setReadAccountId(user.id);
-          setRead({ data: null, source: 'unavailable', fetchedAt: null,
-            error: 'This group is unavailable.' });
+          setRead(failedRead(error));
         }
       });
     return () => { active = false; };
-  }, [id, reviewId, user?.id, sessionMode]);
+  }, [id, reviewId, user?.id, sessionMode, readAttempt]);
 
   const offlineView = sessionMode === 'offline' || read?.source === 'cache';
   const localCapture = expenseCaptureActive();
@@ -216,7 +218,7 @@ export default function AddExpense() {
     if (offlineView && !localCapture) return toast.show('Connect to save this transaction.', 'error');
     if (!trip || !paidBy) return;
     const isForeign = expenseCurrency !== trip.currency;
-    if (reviewId && !reviewItem) return toast.show('This pending expense is unavailable.', 'error');
+    if (reviewId && !reviewItem) return toast.show('This pending expense could not be found.', 'error');
     if (reviewId && !localCapture) return toast.show('Connect to review this pending expense.', 'error');
     if (localCapture && receiptAsset && !withoutReceipt) { setReceiptWarn(true); return; }
     if (isForeign && !localCapture && multiCurrencyCapability !== 'enabled') {
@@ -333,7 +335,7 @@ export default function AddExpense() {
       router.back();
     } catch (e: any) {
       toast.show(localCapture
-        ? e?.message?.startsWith('Expense sync is unavailable')
+        ? e?.message?.startsWith('Expense sync needs a connection')
           ? `${e.message} Nothing was saved on this device.`
           : 'Not saved on this device. Your form is still here; please try again.'
         : e.message || 'Could not save', 'error');
@@ -344,9 +346,11 @@ export default function AddExpense() {
   if (!trip) {
     return (
       <Screen edges={['left', 'right', 'bottom']}>
+        {read ? <OfflineReadStatus result={read} onRetry={retryRead} /> : null}
         {read?.source === 'unavailable' ? (
-          <EmptyState icon="alert" title="Expense form unavailable offline"
+          <EmptyState icon="alert" title={readFailureTitle(read)}
             body={read.error || 'Open this group online to save its roster on this device.'}
+            ctaLabel="Retry" ctaIcon="refresh" onCta={retryRead}
             testID="ae-unavailable" />
         ) : <SkeletonCard count={4} />}
       </Screen>
@@ -401,7 +405,7 @@ export default function AddExpense() {
                       ? 'Currency conversion rollout is off'
                       : multiCurrencyCapability === 'loading'
                         ? 'Checking currency conversion'
-                        : 'Currency conversion status unavailable'}
+                        : 'Connect to check currency conversion'}
                   </T>
                   <T variant="caption" muted>
                     {multiCurrencyCapability === 'disabled'

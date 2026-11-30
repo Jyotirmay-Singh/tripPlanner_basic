@@ -84,7 +84,7 @@ export function makeExpenseOutboxItem(
 
 export async function captureExpense(item: PendingExpense, reviewId?: string): Promise<void> {
   if (await offlineStore.getExpenseProtocolVersion(item.accountId) !== 1) {
-    throw new Error('Expense sync is unavailable. Connect and try again.');
+    throw new Error('Expense sync needs a connection. Connect and try again.');
   }
   try {
     if (reviewId) {
@@ -128,9 +128,9 @@ export function reviewReason(code: string | null): string {
     case 'budget_confirmation_required': return 'The group budget needs online confirmation.';
     case 'expense_retry_unavailable':
     case 'expense_create_protocol_unavailable':
-    case 'manual_payment_create_protocol_unavailable': return 'Sync is temporarily unavailable.';
+    case 'manual_payment_create_protocol_unavailable': return 'Sync will retry when the connection recovers.';
     case 'permission_lost': return 'Your permission to add this expense changed.';
-    case 'trip_unavailable': return 'This group is unavailable to your account.';
+    case 'trip_unavailable': return 'Your account no longer has access to this group.';
     case 'invalid_write':
     case 'invalid_local_payload': return 'This transaction needs changes before the server can accept it.';
     case 'client_mutation_conflict': return 'This save ID conflicts with an earlier server request.';
@@ -138,7 +138,7 @@ export function reviewReason(code: string | null): string {
     case 'business_conflict': return 'Group details changed. Review this transaction.';
     case 'payment_recommendation_changed': return 'The suggested payment changed. Keep this record for review.';
     case 'conversion_review_needed': return 'Conversion review needed. Approve a current server quote before sync.';
-    case 'multi_currency_disabled': return 'Currency conversion is unavailable on the server. Keep this expense for review.';
+    case 'multi_currency_disabled': return 'Currency conversion could not be loaded. Keep this expense for review.';
     case 'authentication_required': return 'Sign in to this account again to resume sync.';
     case 'reconciliation_pending': return 'The server accepted this transaction. Confirmed data is still refreshing.';
     case 'server_unavailable':

@@ -18,7 +18,7 @@ import {
   recordPayment,
   updatePaymentAttemptRecipient,
 } from '../../../src/api';
-import { loadTripReadBundle, type CompleteTrip, type ReadResult } from '../../../src/offlineReads';
+import { failedRead, loadTripReadBundle, readFailureTitle, type CompleteTrip, type ReadResult } from '../../../src/offlineReads';
 import OfflineReadStatus from '../../../src/OfflineReadStatus';
 import { offlineStore } from '../../../src/offlineStore';
 import {
@@ -185,16 +185,16 @@ export default function SettleUp() {
     setHandoff(null);
   }, [user?.id]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (preferCache = false) => {
     if (!user?.id || !id) return;
     const generation = ++loadGeneration.current;
     try {
       setLoadError(null);
       const [bundle, attemptResult, protocolVersion] = await Promise.all([
         loadTripReadBundle<Trip, unknown, Balances, unknown, Payment>(
-          user.id, id, sessionMode === 'offline',
+          user.id, id, preferCache,
         ),
-        sessionMode === 'offline' ? Promise.resolve({ data: null })
+        preferCache ? Promise.resolve({ data: null })
           : listPaymentAttempts(id).then((data) => ({ data })).catch(() => ({ data: null })),
         paymentCaptureActive() ? offlineStore.getPaymentProtocolVersion(user.id).catch(() => 0)
           : Promise.resolve(0),
@@ -215,22 +215,23 @@ export default function SettleUp() {
         setTrip(bundle.data.trip);
       } else {
         setBal(null); setPayments(null); setTrip(null);
-        setLoadError(bundle.error || 'Settlement is temporarily unavailable.');
+        setLoadError(bundle.error || 'Connect and refresh to review settlement.');
       }
     } catch (error: any) {
       if (generation === loadGeneration.current) {
         setReadAccountId(user.id);
-        setLoadError(error?.message || 'Settlement is temporarily unavailable.');
+        setRead(failedRead(error));
+        setLoadError(error?.message || 'Connect and refresh to review settlement.');
         setBal(null); setPayments(null); setTrip(null);
       }
     }
-  }, [id, user?.id, sessionMode]);
+  }, [id, user?.id]);
   useFinancialRefresh(user?.id, id, load);
 
   useFocusEffect(useCallback(() => {
-    void load();
+    void load(sessionMode === 'offline');
     return () => { loadGeneration.current += 1; };
-  }, [load]));
+  }, [load, sessionMode]));
 
   useFocusEffect(useCallback(() => {
     if (!user?.id || !id) return () => {};
@@ -241,7 +242,7 @@ export default function SettleUp() {
 
   const members = bal?.members ?? [];
   const displayNames = memberDisplayNames(members);
-  const nameOf = (mid: string) => displayNames[mid] || 'Member unavailable';
+  const nameOf = (mid: string) => displayNames[mid] || 'Member not recorded';
   const currency = bal?.currency ?? '';
   const loading = !bal || !payments || !trip;
   const offlineView = sessionMode === 'offline' || read?.source === 'cache';
@@ -415,7 +416,7 @@ export default function SettleUp() {
     const remark = note.trim();
     let preparedItem: PendingPayment | null = null;
     if (e.mode === 'record' && paymentCaptureActive() && !queuedCaptureAvailable) {
-      toast.show('Payment sync is unavailable. Keep this form and reconnect to review the suggestion.', 'error');
+      toast.show('Payment sync needs a connection. Keep this form and reconnect to review the suggestion.', 'error');
       return;
     }
     if (e.mode === 'record' && queuedCaptureAvailable && e.transfer && trip && bal && user?.id) {
@@ -499,7 +500,7 @@ export default function SettleUp() {
   );
 
   if (trip && user && guardedTrip(trip)) return <Screen edges={['left', 'right', 'bottom']} onRefresh={() => void load()}>
-    {read ? <OfflineReadStatus result={read} /> : null}
+    {read ? <OfflineReadStatus result={read} onRetry={load} /> : null}
     <ReviewedSettlementHub trip={{ ...trip, owner_id: trip.owner_id ?? '', admin_ids: trip.admin_ids ?? [] }} accountId={user.id} sessionMode={sessionMode} isAdmin={!!(user.is_super_admin || trip.owner_id === user.id || trip.admin_ids?.includes(user.id))}
       expenseNames={Object.fromEntries((read?.data?.expenses ?? []).map(value => { const expense = value as { id: string; description?: string; category?: string };
         return [expense.id, expense.description || expense.category || 'Expense']; }))}
@@ -515,7 +516,7 @@ export default function SettleUp() {
     <Screen edges={['left', 'right', 'bottom']}>
       {guardedTrip(trip) && <Button label="Financial review, corrections and offsets" variant="secondary"
         onPress={() => router.push(`/trip/${id}/financial-review`)} testID="open-financial-review" />}
-      {read ? <OfflineReadStatus result={read} /> : null}
+      {read ? <OfflineReadStatus result={read} onRetry={load} /> : null}
       {!loading && bal ? (
         <Card variant="muted" testID="settlement-mode" style={{ marginBottom: SPACING.md }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.sm }}>
@@ -542,7 +543,7 @@ export default function SettleUp() {
       {loadError ? (
         <EmptyState
           icon="alert"
-          title="Settlement unavailable"
+          title={readFailureTitle(read)}
           body={loadError}
           ctaLabel="Try again"
           onCta={load}

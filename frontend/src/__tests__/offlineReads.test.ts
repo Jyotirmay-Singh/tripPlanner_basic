@@ -236,13 +236,50 @@ it('keeps the dashboard overview together when one balance refresh fails', async
   expect(stale.data?.balances?.['trip-1'].balance).toBe(250);
 });
 
-it('keeps web online-only even if an Android snapshot exists', async () => {
-  snapshots.set(key('user-1', 'trip-1'), { payload: { trip }, fetchedAt: 1 });
+it('retains confirmed web reads through a temporary connection failure', async () => {
   Object.defineProperty(Platform, 'OS', { configurable: true, value: 'web' });
+  online();
+  const live = await loadTripReadBundle('user-1', 'trip-1');
   apiMock.mockRejectedValue(networkError());
   const result = await loadTripReadBundle('user-1', 'trip-1');
-  expect(result.data).toBeNull();
-  expect(store.getTripReadBundle).not.toHaveBeenCalled();
+  expect(result).toMatchObject({ source: 'cache', failure: 'offline', fetchedAt: live.fetchedAt });
+  expect(result.data?.trip).toMatchObject({ id: 'trip-1' });
+  expect(store.getTripReadBundle).toHaveBeenCalledWith('user-1', 'trip-1');
+});
+
+it('keeps successful live groups visible when their cache payload cannot be saved', async () => {
+  online({ '/trips': [{ id: 'legacy-group', members: [] }] });
+  expect(await loadTripList('user-1')).toMatchObject({
+    source: 'live', data: [{ id: 'legacy-group' }], cacheError: true,
+  });
+});
+
+it.each([
+  ['network', undefined, 'offline'],
+  ['timeout', undefined, 'offline'],
+  ['http', 503, 'server'],
+  ['http', 429, 'rate_limited'],
+  ['http', 403, 'access'],
+])('preserves %s/%s as %s on a dashboard without a saved copy', async (code, status, failure) => {
+  apiMock.mockRejectedValue(Object.assign(new Error('read failed'), { code, status, retryAfterMs: 30_000 }));
+  const result = await loadDashboardOverview('user-1');
+  expect(result).toMatchObject({ data: null, source: 'unavailable', failure });
+});
+
+it('retains a server failure reason when it restores a saved dashboard', async () => {
+  online();
+  await loadDashboardOverview('user-1');
+  apiMock.mockRejectedValue(Object.assign(new Error('server failed'), { code: 'http', status: 503 }));
+  expect(await loadDashboardOverview('user-1')).toMatchObject({ source: 'cache', failure: 'server' });
+});
+
+it('does not hide a non-transient group-list rejection behind a cached dashboard', async () => {
+  online();
+  await loadDashboardOverview('user-1');
+  apiMock.mockRejectedValue(Object.assign(new Error('Review your membership.'), { code: 'http', status: 409 }));
+  expect(await loadDashboardOverview('user-1')).toMatchObject({
+    source: 'unavailable', data: null, failure: 'other', error: 'Review your membership.',
+  });
 });
 
 

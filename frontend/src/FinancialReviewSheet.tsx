@@ -85,7 +85,7 @@ export default function FinancialReviewSheet({ tripId, request, currency, names,
       const options = { authToken: token, signal: controller.signal };
       if (!apply) {
         const current = await coverage(tripId, [], options);
-        if (!current.complete || !current.snapshot_id) throw new Error('Current financial review is unavailable. Refresh while connected.');
+        if (!current.complete || !current.snapshot_id) throw new Error('Current financial review could not be loaded. Refresh while connected.');
         if (!valid()) return;
         const result = await previewCorrection(tripId, current.snapshot_id, request, reason.trim(), options);
         if (valid()) { setReview(result); mutation.current = Crypto.randomUUID(); }

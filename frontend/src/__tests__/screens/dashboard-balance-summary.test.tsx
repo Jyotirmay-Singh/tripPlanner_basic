@@ -3,8 +3,12 @@ import React from 'react';
 import { Dimensions, StyleSheet, Text } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
 
+let mockSessionMode = 'online';
+
 jest.mock('../../api', () => ({ api: jest.fn() }));
-jest.mock('../../AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1', name: 'Ada Traveller' } }) }));
+jest.mock('../../AuthContext', () => ({ useAuth: () => ({
+  user: { id: 'u1', name: 'Ada Traveller' }, sessionMode: mockSessionMode,
+}) }));
 jest.mock('../../ThemeContext', () => ({
   useTheme: () => ({ colors: new Proxy({}, { get: () => '#123456' }), mode: 'dark' }),
 }));
@@ -12,7 +16,7 @@ jest.mock('expo-router', () => {
   const R = require('react');
   return {
     useRouter: () => ({ push: jest.fn() }),
-    useFocusEffect: (callback: any) => { R.useEffect(() => { callback(); }, []); },
+    useFocusEffect: (callback: any) => { R.useEffect(() => callback(), []); },
   };
 });
 jest.mock('../../T', () => {
@@ -85,6 +89,7 @@ function setViewport(width = 390, fontScale = 1) {
 
 beforeEach(() => {
   apiMock.mockReset();
+  mockSessionMode = 'online';
   setViewport();
 });
 
@@ -97,10 +102,38 @@ describe('Home Net Position', () => {
   it('does not turn a missing offline copy into zero trips or a zero balance', async () => {
     apiMock.mockRejectedValue(new Error('offline'));
     const renderer = await renderDashboard();
-    expect(visibleText(renderer)).toContain('Balance unavailable');
-    expect(visibleText(renderer)).toContain('Group count unavailable');
+    expect(visibleText(renderer)).toContain('Connect to refresh your groups');
+    expect(visibleText(renderer)).not.toMatch(/unavailable/i);
+    expect(renderer.root.findAll((node: any) => node.type === 'AmountText')).toHaveLength(0);
     expect(renderer.root.findAll((node: any) => node.props?.testID === 'dash-unavailable').length)
       .toBeGreaterThan(0);
+  });
+
+  it('recovers from a failed first load through the visible retry action', async () => {
+    apiMock.mockRejectedValue(Object.assign(new Error('offline'), { code: 'network' }));
+    const renderer = await renderDashboard();
+    expect(visibleText(renderer)).toContain("You're offline");
+    expect(renderer.root.findAll((node: any) => node.type === 'Button')
+      .every((node: any) => node.props.disabled)).toBe(true);
+    configure([{ id: 't1', currency: 'INR', balance: 450 }]);
+    await act(async () => {
+      await renderer.root.findAll((node: any) => node.type === 'EmptyState')[0].props.onCta();
+    });
+    expect(renderer.root.findAll((node: any) => node.type === 'AmountText')[0].props.value).toBe(450);
+    expect(visibleText(renderer)).not.toContain("You're offline");
+  });
+
+  it('uses a live request on Retry even when the session started offline', async () => {
+    mockSessionMode = 'offline';
+    const loader = jest.spyOn(dashboardReads, 'loadDashboardOverview').mockResolvedValue({
+      data: null, source: 'unavailable', fetchedAt: null, failure: 'offline',
+    });
+    const renderer = await renderDashboard();
+    expect(loader).toHaveBeenLastCalledWith('u1', true);
+    await act(async () => {
+      await renderer.root.findAll((node: any) => node.type === 'EmptyState')[0].props.onCta();
+    });
+    expect(loader).toHaveBeenLastCalledWith('u1', false);
   });
 
   it.each([

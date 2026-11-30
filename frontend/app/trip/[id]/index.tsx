@@ -7,7 +7,7 @@ import * as Clipboard from 'expo-clipboard';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { api, getToken, getTripInviteLink, receiptUrl } from '../../../src/api';
-import { loadTripReadBundle, type CompleteTrip, type ReadResult } from '../../../src/offlineReads';
+import { failedRead, loadTripReadBundle, readFailureTitle, type CompleteTrip, type ReadResult } from '../../../src/offlineReads';
 import OfflineReadStatus from '../../../src/OfflineReadStatus';
 import { listPendingExpenses, pendingStatusLabel, type PendingExpense } from '../../../src/offlineExpenses';
 import { syncCoordinator } from '../../../src/syncWorker';
@@ -176,7 +176,7 @@ function BudgetUsageCard({ spent, budget, currency }: BudgetUsageCardProps) {
   const spentLabel = validSpent ? formatMoney(spent, { currency }) : null;
 
   if (!validSpent || !validBudget) {
-    const stateLabel = missingBudget && validSpent ? 'No budget set' : 'Budget usage unavailable';
+    const stateLabel = missingBudget && validSpent ? 'No budget set' : 'Budget needs a refresh';
     return (
       <Card testID="trip-budget-used-card">
         <View style={styles.budgetUsageContent}>
@@ -333,13 +333,13 @@ export default function TripDetail() {
     testID: string;
   }>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (preferCache = false) => {
     if (!id || !user?.id) return;
     const generation = ++loadGeneration.current;
     setRefreshing(true);
     try {
       const result = await loadTripReadBundle<Trip, Expense, Balances, SpendSummary, unknown>(
-        user.id, id, sessionMode === 'offline',
+        user.id, id, preferCache,
       );
       if (generation !== loadGeneration.current) return;
       setReadScope({ accountId: user.id, tripId: id });
@@ -369,19 +369,18 @@ export default function TripDetail() {
     } catch (error: any) {
       if (generation === loadGeneration.current) {
         setReadScope({ accountId: user.id, tripId: id });
-        setRead({ data: null, source: 'unavailable', fetchedAt: null,
-          error: error?.message || 'This group is unavailable.' });
+        setRead(failedRead(error));
         setTrip(null);
       }
     } finally {
       if (generation === loadGeneration.current) setRefreshing(false);
     }
-  }, [id, user?.id, sessionMode]);
+  }, [id, user?.id]);
 
   useFocusEffect(useCallback(() => {
-    void load();
+    void load(sessionMode === 'offline');
     return () => { loadGeneration.current += 1; };
-  }, [load]));
+  }, [load, sessionMode]));
   useFinancialRefresh(user?.id, id, load);
 
   useFocusEffect(useCallback(() => {
@@ -527,8 +526,9 @@ export default function TripDetail() {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['bottom', 'left', 'right']}>
         <View style={{ padding: SPACING.lg, gap: SPACING.md }}>
+          {read ? <OfflineReadStatus result={read} onRetry={load} /> : null}
           {read?.source === 'unavailable' ? (
-            <EmptyState icon="alert" title="Group unavailable"
+            <EmptyState icon="alert" title={readFailureTitle(read)}
               body={read.error || 'Open this group online to save a copy on this device.'}
               ctaLabel="Try again" onCta={load} testID="trip-unavailable" />
           ) : <SkeletonCard count={4} />}
@@ -568,7 +568,7 @@ export default function TripDetail() {
         shareDisabled={offlineView}
       />
 
-      {read ? <OfflineReadStatus result={read} /> : null}
+      {read ? <OfflineReadStatus result={read} onRetry={load} /> : null}
       {pendingExpenses.length > 0 ? (
         <T variant="caption" muted testID="trip-pending-summary">
           {pendingExpenses.length} pending sync
@@ -841,7 +841,7 @@ export default function TripDetail() {
           onRefresh={load}
         >
           {expenseSettlement.source === 'cache' && <T testID="expense-settlement-saved-status" variant="caption">
-            Saved progress — last confirmed {expenseSettlement.data?.generated_at ? new Date(expenseSettlement.data.generated_at).toLocaleString() : 'time unavailable'}. Connect and refresh before acting.
+            Saved progress — last confirmed {expenseSettlement.data?.generated_at ? new Date(expenseSettlement.data.generated_at).toLocaleString() : 'time not recorded'}. Connect and refresh before acting.
           </T>}
           {!!expenseSettlement.message && <T accessibilityRole="alert" variant="caption">{expenseSettlement.message}</T>}
           {expensesContent}

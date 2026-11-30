@@ -67,7 +67,7 @@ export default function ReviewedSettlementFlow({ trip, accountId, sessionMode, s
     return () => clearInterval(timer);
   }, [quote]);
   const people = trip.members.flatMap(walletPeople);
-  const personName = (id?: string) => people.find(person => person.id === id)?.name ?? 'Historical person (name unavailable)';
+  const personName = (id?: string) => people.find(person => person.id === id)?.name ?? 'Historical person (name not recorded)';
   const walletName = (id: string) => trip.members.find(wallet => wallet.id === id)?.name ?? 'Historical wallet';
   const disabled = busy || !live || retry || !recovery.ready || recovery.pending;
   const expired = quote ? Date.parse(quote.expires_at) <= clock : false;
@@ -128,7 +128,7 @@ export default function ReviewedSettlementFlow({ trip, accountId, sessionMode, s
   Object.entries(explanationData?.details ?? {}).forEach(([id, detail]) => detail.participants.forEach(row =>
     labels.set(row.id, `${expenseNames[id] ?? 'Historical expense'} · ${row.person_name ?? 'Historical participant'}`)));
   quote?.review_context?.forEach(line => labels.set(line.share_id,
-    `${line.expense_description || line.category || 'Expense description unavailable'} · ${line.person_name ?? 'Historical participant'}${line.date ? ` · ${line.date}` : ''}`));
+    `${line.expense_description || line.category || 'Expense description not recorded'} · ${line.person_name ?? 'Historical participant'}${line.date ? ` · ${line.date}` : ''}`));
   return <View style={{ gap: SPACING.md }} testID="reviewed-settlement-flow">
     <T variant="h3">{selection.mode === 'direct' ? 'Pay this expense' : selection.mode === 'offset' ? 'Propose an offset' : 'Use group settlement'}</T>
     {selection.mode !== 'direct' && <T>Group settlement combines amounts across expenses and may propose offsets. Every affected receipt and share approval must complete before coverage changes. You can return and pay this expense directly.</T>}
@@ -173,7 +173,7 @@ export default function ReviewedSettlementFlow({ trip, accountId, sessionMode, s
         </>}
       </View>)}
       <T variant="h4">Proposed expense coverage</T>
-      {quote.plan.allocation_lines.map((line, index) => <T key={index}>{labels.get(line.share_id ?? '') ?? 'Expense share (details unavailable)'}: {settlementMoney(line.amount, trip.currency)} · {line.kind === 'approved_offset' ? 'Proposed offset (not approved)' : line.kind === 'direct' ? 'Direct payment' : 'Group payment'}</T>)}
+      {quote.plan.allocation_lines.map((line, index) => <T key={index}>{labels.get(line.share_id ?? '') ?? 'Expense share (refresh for details)'}: {settlementMoney(line.amount, trip.currency)} · {line.kind === 'approved_offset' ? 'Proposed offset (not approved)' : line.kind === 'direct' ? 'Direct payment' : 'Group payment'}</T>)}
       {quote.plan.allocation_lines.some(line => !labels.has(line.share_id ?? '')) && <T>Some affected shares could not be identified. Refresh their details before submitting.</T>}
       {quote.plan.required_person_ids.length > 0 && <T>Share approvals required from: {quote.plan.required_person_ids.map(id => personName(id)).join(', ')}. Receiving-family authority cannot approve for other people.</T>}
       <T>{method === 'offset' ? 'Submitting creates a proposal. It does not settle or reserve shares.' : method === 'upi'

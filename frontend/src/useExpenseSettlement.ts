@@ -40,7 +40,7 @@ export default function useExpenseSettlement({ tripId, accountId, sessionMode, a
       if (preferCache || sessionMode !== 'online') {
         const saved = await cache();
         if (valid()) { dataRef.current = saved; setState({ scope, data: saved, source: saved ? 'cache' : 'unavailable',
-          loading: false, message: saved ? '' : 'Settlement progress unavailable. Open these shares while connected.' }); }
+          loading: false, message: saved ? '' : 'Connect and refresh to see settlement progress.' }); }
         return valid() ? saved : null;
       }
       await requireFinancialConnection(sessionMode);

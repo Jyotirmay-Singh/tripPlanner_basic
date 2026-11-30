@@ -86,6 +86,27 @@ it('reports an authenticated 401 so the active session can be locked', async () 
   storage.getItem.mockResolvedValue(null);
 });
 
+it('keeps error codes for recovery while presenting readable server messages', async () => {
+  process.env.EXPO_PUBLIC_BACKEND_URL = 'https://api.example.test';
+  jest.resetModules();
+  const { api } = require('../api');
+  const fetchSpy = jest.spyOn(globalThis, 'fetch');
+  fetchSpy.mockResolvedValueOnce({
+    ok: false, status: 503,
+    text: () => Promise.resolve(JSON.stringify({ detail: { code: 'email_unavailable', message: 'Email is temporarily unavailable.' } })),
+  } as Response);
+  await expect(api('/auth/request-verification', { auth: false })).rejects.toMatchObject({
+    code: 'http', status: 503, detailCode: 'email_unavailable', message: 'Email is temporarily not available.',
+  });
+  fetchSpy.mockResolvedValueOnce({
+    ok: false, status: 503,
+    text: () => Promise.resolve(JSON.stringify({ detail: { code: 'payment_retry_unavailable' } })),
+  } as Response);
+  await expect(api('/trips/t/payments')).rejects.toMatchObject({
+    detailCode: 'payment_retry_unavailable', message: 'This action could not be completed. Please try again.',
+  });
+});
+
 it('binds a sync request to its account token and exposes Retry-After without global logout', async () => {
   process.env.EXPO_PUBLIC_BACKEND_URL = 'https://api.example.test';
   jest.resetModules();

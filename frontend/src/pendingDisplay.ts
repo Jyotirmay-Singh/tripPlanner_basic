@@ -39,7 +39,7 @@ export function pendingMemberName(item: StoredOutboxItem, id: string, trip?: Dis
   const saved = savedDisplay(item)?.memberNames?.[id];
   if (typeof saved === 'string' && saved.trim()) return saved;
   const current = capturePendingDisplay(trip ?? {}, (trip?.members ?? []).map((member) => member.id));
-  return current.memberNames[id] || 'Member unavailable';
+  return current.memberNames[id] || 'Member not recorded';
 }
 
 export function pendingDisplay(item: StoredOutboxItem, trip?: DisplayTrip | null) {
@@ -57,7 +57,7 @@ export function pendingDisplay(item: StoredOutboxItem, trip?: DisplayTrip | null
     : payload.original_currency ?? payload.currency ?? trip?.currency;
   const currency = typeof rawCurrency === 'string' ? rawCurrency : '';
   const amount = Number.isFinite(value)
-    ? formatAccessibleMoney(value, { currency }) : 'Amount unavailable';
-  const tripName = savedDisplay(item)?.tripName || trip?.name || 'Group unavailable';
+    ? formatAccessibleMoney(value, { currency }) : 'Refresh to see amount';
+  const tripName = savedDisplay(item)?.tripName || trip?.name || 'Refresh to see group';
   return { identity, amount, tripName, actionLabel: (action: string) => `${action}: ${identity}, ${amount}, ${tripName}` };
 }

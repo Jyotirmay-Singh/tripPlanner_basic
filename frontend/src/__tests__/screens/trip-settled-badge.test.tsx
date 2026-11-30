@@ -37,7 +37,7 @@ jest.mock('expo-router', () => {
     useLocalSearchParams: () => ({ id: 't1' }),
     useRouter: () => ({ push: mockRouterPush, back: jest.fn() }),
     // Run the focus callback once on mount so the screen's load() fires.
-    useFocusEffect: (cb: any) => R.useEffect(() => { cb(); }, []),
+    useFocusEffect: (cb: any) => R.useEffect(() => cb(), []),
   };
 });
 jest.mock('react-native-safe-area-context', () => {
@@ -137,6 +137,11 @@ import { api, getToken } from '../../api';
 
 const apiMock = api as unknown as jest.Mock;
 const getTokenMock = getToken as unknown as jest.Mock;
+const mountedPages: any[] = [];
+
+afterEach(() => {
+  act(() => { mountedPages.splice(0).forEach(page => page.unmount()); });
+});
 
 const TRIP = {
   id: 't1', name: 'Trip', code: 'ABC', currency: 'INR',
@@ -165,6 +170,7 @@ async function mountTrip(transfersValue: any[], expenseRows = EXPENSES) {
   });
   let r: any;
   await act(async () => { r = TestRenderer.create(React.createElement(TripDetail)); });
+  mountedPages.push(r);
   return r;
 }
 

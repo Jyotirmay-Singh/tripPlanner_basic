@@ -25,7 +25,7 @@ export function ParticipantShareRow({ row, state, selected, selectable, payerNam
   currency: string;
 }) {
   const { colors } = useTheme();
-  const name = row.person_name ?? 'Historical participant (identity unavailable)';
+  const name = row.person_name ?? 'Historical participant (identity not recorded)';
   return <View style={[styles.participant, { borderColor: colors.border }]} testID={`settlement-share-${row.id}`}>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.sm }}>
       {selectable ? <Pressable onPress={onToggle} testID={`settlement-select-${row.id}`} accessibilityRole="checkbox"
@@ -49,7 +49,7 @@ export function ParticipantShareRow({ row, state, selected, selectable, payerNam
     </View>
     {selected && payerName && <T variant="caption">{payerName} is paying for {name}.</T>}
     {units(row.original_share.replace('-', '')) === 0n && <T variant="caption">No payment needed.</T>}
-    {row.remaining_amount === '0' && <T variant="caption">This share is covered. Open coverage details for the explanation; another payment is unavailable.</T>}
+    {row.remaining_amount === '0' && <T variant="caption">This share is covered. Open coverage details for the explanation; another payment cannot be started.</T>}
     {units(row.coverage?.wallet_funding) !== null && units(row.coverage?.wallet_funding)! > 0n && <T variant="caption">Covered by paying wallet.</T>}
     {units(row.coverage?.historical_inferred) !== null && units(row.coverage?.historical_inferred)! > 0n && <T variant="caption">Inferred from history; receipt confirmation is not recorded here.</T>}
     {units(row.reserved_amount) !== null && units(row.reserved_amount)! > 0n && <T variant="caption">
@@ -120,7 +120,7 @@ export default function ExpenseSettlementSheet({ expense, trip, accountId, sessi
   const payer = mine[0];
   const walletName = (id: string) => trip.members.find(wallet => wallet.id === id)?.name ?? 'Historical wallet';
   const personName = (id?: string | null) => id ? people.find(person => person.id === id)?.name
-    ?? 'Historical person (name unavailable)' : 'Person not recorded';
+    ?? 'Historical person (name not recorded)' : 'Person not recorded';
   const uncertainShares = uncertainSendingShares(intents);
   const eligible = canStart ? eligibleFamilyShares(rows, trip.members, accountId).filter(row => !uncertainShares.has(row.id)) : [];
   const related = relevantIntents(intents, rows.map(row => row.id));
@@ -186,11 +186,11 @@ export default function ExpenseSettlementSheet({ expense, trip, accountId, sessi
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: SPACING.md, paddingBottom: SPACING.sm }} testID="expense-settlement-scroll">
       <T variant="money">{formatMoney(expense.amount, { currency: trip.currency })}</T>
       <T muted>{expense.amount < 0 ? 'Refund received by' : 'Paid by'} {walletName(expense.paid_by_member_id)}</T>
-      {progress.source === 'cache' && <T testID="settlement-saved-status">Saved progress — last confirmed {data?.generated_at ? new Date(data.generated_at).toLocaleString() : 'time unavailable'}. Connect and refresh before acting.</T>}
+      {progress.source === 'cache' && <T testID="settlement-saved-status">Saved progress — last confirmed {data?.generated_at ? new Date(data.generated_at).toLocaleString() : 'time not recorded'}. Connect and refresh before acting.</T>}
       {!!progress.message && <T accessibilityRole="alert">{progress.message}</T>}
       {progress.loading && <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.sm }}><ActivityIndicator color={colors.primary} /><T>Checking settlement…</T></View>}
       {!detail && !progress.loading && <>
-        <T>{['disabled', 'not_activated'].includes(data?.availability.status ?? '') ? 'Expense settlement is not enabled for this group.' : 'Settlement progress unavailable. No settled count or payable amount can be confirmed.'}</T>
+        <T>{['disabled', 'not_activated'].includes(data?.availability.status ?? '') ? 'Expense settlement is not enabled for this group.' : 'Connect to refresh settlement progress. No settled count or payable amount can be confirmed.'}</T>
         <Button label="Retry settlement details" variant="secondary" onPress={() => void load()} testID="settlement-details-retry" />
       </>}
       {data?.availability.status === 'new_starts_disabled' && <T>New payments are paused. Existing coverage, reports and authorized reviews remain available.</T>}
@@ -249,7 +249,7 @@ export default function ExpenseSettlementSheet({ expense, trip, accountId, sessi
             <ReviewedIntentPanel trip={trip} row={row} accountId={accountId} sessionMode={sessionMode} isAdmin={isAdmin}
               scope={scope} live={live && workLoaded} expenseNames={expenseNames} onComplete={afterAction} onAdminReview={onAdminReview} />
           </View>)}
-          {!workLoaded && live && <T>Payment reports are unavailable. Refresh before starting payment; existing coverage is shown separately.</T>}
+          {!workLoaded && live && <T>Payment reports could not be loaded. Refresh before starting payment; existing coverage is shown separately.</T>}
           <Button label={detailsOpen ? 'Hide coverage and activity' : 'Coverage and activity'} variant="ghost" onPress={() => setDetailsOpen(value => !value)} testID="settlement-coverage-toggle" />
           {detailsOpen && <CoverageDetails rows={rows} currency={trip.currency} personName={personName} walletName={walletName} />}
           {(detail.review_required || rows.some(row => row.review_required)) && <>

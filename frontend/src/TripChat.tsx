@@ -60,7 +60,7 @@ const CONNECTION_LABELS: Record<ChatConnectionState['status'], string> = {
   offline: 'Offline',
   authentication_required: 'Sign in required',
   permission_denied: 'Access removed',
-  unavailable: 'Chat unavailable',
+  unavailable: 'Chat is paused',
 };
 
 export default function TripChat({
@@ -129,7 +129,7 @@ export default function TripChat({
       : connection.status === 'permission_denied'
         ? 'You no longer have permission to send messages in this group.'
         : permanentlyUnavailable
-          ? 'Group chat is unavailable on the connected server.'
+          ? 'Group chat could not be opened on the connected server. Try reconnecting.'
           : null;
 
   controllerRef.current = controller;

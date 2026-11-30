@@ -5,15 +5,15 @@ import { coverageFixture, coveragePerson, intentFixture, settlementTrip } from '
 test('whole text amounts stay exact and unknown/fractional evidence is never rounded to zero', () => {
   expect(sumAmounts(['9007199254740993', '7'])).toBe('9007199254741000');
   expect(settlementMoney('9007199254740993', 'INR')).toBe('₹9,007,199,254,740,993');
-  expect(settlementMoney(null, 'INR')).toBe('Unavailable');
-  expect(settlementMoney('1.5', 'INR')).toBe('Unavailable');
+  expect(settlementMoney(null, 'INR')).toBe('—');
+  expect(settlementMoney('1.5', 'INR')).toBe('—');
   expect(units(null)).toBeNull(); expect(sumAmounts(['100', null])).toBeNull();
   expect(settlementMoney('-100', 'INR')).toBe('-₹100');
 });
 test('counts use only the authoritative summary, including participant exclusions and zero shares', () => {
   expect(footerProgress({ expense_id: 'dinner', revision_id: 'r', remaining_amount: '200', review_required: false, settled_count: 1, participant_count: 3 })).toBe('1/3 shares settled');
   expect(footerProgress({ expense_id: 'dinner', revision_id: 'r', remaining_amount: null, review_required: true, settled_count: null, participant_count: 3 })).toBe('Settlement needs review');
-  expect(footerProgress(undefined)).toBe('Settlement progress unavailable');
+  expect(footerProgress(undefined)).toBe('Connect to refresh settlement progress');
   expect(participantState(coveragePerson('zero', 'family', { original_share: '0', remaining_amount: '0', actionable_amount: '0' }), [])).toBe('Settled');
 });
 test('pending payment does not create coverage; partial and awaiting are separate', () => {

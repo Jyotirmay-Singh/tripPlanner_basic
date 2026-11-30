@@ -92,7 +92,7 @@ export default function ForgotPassword() {
       {emailUnavailable ? (
         <T variant="caption" muted testID="forgot-pw-unavailable">
           {offline ? 'Connect to the internet to recover your password.'
-            : 'Email password recovery is temporarily unavailable. Please try again later.'}
+            : 'Email password recovery is paused. Please try again later.'}
         </T>
       ) : null}
       <Button

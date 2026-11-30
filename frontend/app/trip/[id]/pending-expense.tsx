@@ -130,7 +130,7 @@ export default function PendingExpenseDetail() {
 
   if (!loaded) return <Screen><T>Loading pending transaction…</T></Screen>;
   if (readError || !item) return <Screen><EmptyState icon="alert"
-    title="Pending expense unavailable"
+    title="Pending expense not found"
     body={readError ? 'Saved transactions could not be read on this device.'
       : 'This pending expense is no longer here.'} /></Screen>;
 
@@ -163,7 +163,7 @@ export default function PendingExpenseDetail() {
             <T variant="caption" muted>
               Participants: {Array.isArray(payload.split_member_ids)
                 ? payload.split_member_ids.map((memberId) => nameOf(String(memberId))).join(', ')
-                : 'Participants unavailable'}
+                : 'Refresh to see participants'}
             </T>
             {exactRows.length ? <T variant="caption" muted>
               Exact amounts: {exactRows.map(([memberId, value]) =>
@@ -205,15 +205,15 @@ export default function PendingExpenseDetail() {
                   </> : <T variant="caption" muted testID="pending-conversion-wait">
                     {quote ? 'The previous quote expired. Request a current quote.'
                       : quoteError === 'multi_currency_disabled'
-                        ? 'Conversion is unavailable right now. Your original amount is saved.'
+                        ? 'Conversion could not be loaded. Your original amount is saved.'
                         : quoteError === 'quote_unavailable'
-                          ? 'Conversion rate unavailable. Try again later; your amount is saved.'
+                          ? 'Conversion rate needs a connection. Try again later; your amount is saved.'
                           : 'Getting a conversion quote. Your original amount is saved.'}
                   </T>}
                 </View>
               ) : null}
               {!expenseCaptureActive() ? <T variant="caption" muted>
-                Editing pending expenses is temporarily unavailable.
+                Reconnect to edit pending expenses.
               </T> : null}
               <View style={{ gap: SPACING.sm, marginTop: SPACING.sm }}>
                 {conversionReview ? <>
