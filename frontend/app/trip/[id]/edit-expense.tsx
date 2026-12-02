@@ -477,7 +477,7 @@ export default function EditExpense() {
                       ? 'Currency conversion rollout is off'
                       : multiCurrencyCapability === 'loading'
                         ? 'Checking currency conversion'
-                        : 'Currency conversion status unavailable'}
+                        : 'Connect to check currency conversion'}
                   </T>
                   <T variant="caption" muted>
                     {multiCurrencyCapability === 'disabled'

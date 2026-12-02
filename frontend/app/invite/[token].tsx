@@ -41,7 +41,7 @@ const failureCopy: Record<LandingFailure, { title: string; body: string }> = {
     body: 'A group admin reset this link. Ask them to share the current invitation.',
   },
   disabled: {
-    title: 'Invite links are temporarily unavailable',
+    title: 'Invite links are paused',
     body: 'Try again later, or ask the organizer for the six-character group code.',
   },
   offline: {

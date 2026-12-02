@@ -41,6 +41,7 @@ jest.mock('../../ThemeContext', () => ({
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockSearchParams,
   useRouter: () => ({ back: mockRouterBack, replace: mockRouterReplace, push: jest.fn() }),
+  useFocusEffect: (callback: () => void) => require('react').useEffect(callback, [callback]),
 }));
 jest.mock('../../offlineStore', () => ({ offlineStore: {
   listOutbox: (...args: any[]) => mockListOutbox(...args),

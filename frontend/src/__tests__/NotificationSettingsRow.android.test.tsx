@@ -183,7 +183,7 @@ describe('Profile notification settings row', () => {
     }));
     const renderer = await renderRow();
 
-    expect(statuses(renderer)).toContain('Notifications are unavailable on this device.');
+    expect(statuses(renderer)).toContain('This device does not support notifications in this app.');
     expect(notificationSwitch(renderer).props.value).toBe(false);
     expect(notificationSwitch(renderer).props.disabled).toBe(true);
   });
@@ -192,7 +192,7 @@ describe('Profile notification settings row', () => {
     (Platform as any).OS = platform;
     const renderer = await renderRow();
 
-    expect(statuses(renderer)).toContain('Notifications are unavailable on this device.');
+    expect(statuses(renderer)).toContain('This device does not support notifications in this app.');
     expect(notificationSwitch(renderer).props.disabled).toBe(true);
     expect(mockGetSettings).not.toHaveBeenCalled();
     expect(mockAddAppStateListener).not.toHaveBeenCalled();

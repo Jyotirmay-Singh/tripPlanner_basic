@@ -213,12 +213,15 @@ export async function setToken(t: string | null) {
 }
 
 function formatDetail(d: any): string {
-  if (d == null) return 'Something went wrong';
-  if (typeof d === 'string') return d;
-  if (Array.isArray(d)) return d.map((e) => (e?.msg ? e.msg : JSON.stringify(e))).join(' ');
-  if (d?.message) return d.message;
-  if (d?.msg) return d.msg;
-  return JSON.stringify(d);
+  let message: string;
+  if (d == null) message = 'Something went wrong';
+  else if (typeof d === 'string') message = d;
+  else if (Array.isArray(d)) message = d.map((e) => (e?.msg ? e.msg : JSON.stringify(e))).join(' ');
+  else if (d?.message) message = d.message;
+  else if (d?.msg) message = d.msg;
+  else message = 'This action could not be completed. Please try again.';
+  // Backend status/detail codes remain intact for recovery; display copy stays user-facing.
+  return message.replace(/\bunavailable\b/gi, 'not available');
 }
 
 export async function api<T = any>(

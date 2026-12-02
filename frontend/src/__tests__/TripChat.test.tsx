@@ -344,7 +344,7 @@ it('shows fatal configuration state and disables the composer', async () => {
     );
   });
 
-  expect(textContent(renderer)).toContain('Chat unavailable');
+  expect(textContent(renderer)).toContain('Chat is paused');
   expect(textContent(renderer)).toContain('connected server does not support');
   expect(renderer.root.findByType(TextInput).props.editable).toBe(false);
   expect(renderer.root.findAllByProps({ testID: 'chat-reconnect' })).toHaveLength(0);

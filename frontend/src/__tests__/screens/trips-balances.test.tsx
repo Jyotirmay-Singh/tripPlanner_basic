@@ -13,7 +13,7 @@ jest.mock('expo-router', () => {
   const R = require('react');
   return {
     useRouter: () => ({ push: mockPush }),
-    useFocusEffect: (callback: any) => { R.useEffect(() => { callback(); }, []); },
+    useFocusEffect: (callback: any) => { R.useEffect(() => callback(), []); },
   };
 });
 jest.mock('../../T', () => {

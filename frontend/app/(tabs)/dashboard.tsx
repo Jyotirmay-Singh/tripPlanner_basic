@@ -2,7 +2,7 @@ import React, { useCallback, useRef, useState } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useAuth } from '../../src/AuthContext';
-import { loadDashboardOverview, type DashboardOverview, type ReadResult } from '../../src/offlineReads';
+import { loadDashboardOverview, readFailureTitle, type DashboardOverview, type ReadResult } from '../../src/offlineReads';
 import OfflineReadStatus from '../../src/OfflineReadStatus';
 import { useTheme } from '../../src/ThemeContext';
 import { SPACING, RADIUS } from '../../src/theme';
@@ -11,7 +11,7 @@ import { compositionLabel } from '../../src/composition';
 import { formatTripDates } from '../../src/date';
 import UnverifiedBanner from '../../src/UnverifiedBanner';
 import TabPageHeader from '../../src/TabPageHeader';
-import { BALANCE_COPY, groupBalancesByCurrency } from '../../src/tripBalance';
+import { groupBalancesByCurrency } from '../../src/tripBalance';
 import {
   TabScreen, Card, Button, ListRow, EmptyState, AmountText, SkeletonCard,
 } from '../../src/ui';
@@ -31,12 +31,12 @@ export default function Dashboard() {
   const [loaded, setLoaded] = useState(false);
   const loadGeneration = useRef(0);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (preferCache = false) => {
     const generation = ++loadGeneration.current;
     setRefreshing(true);
     try {
       if (user?.id) {
-        const result = await loadDashboardOverview<Trip>(user.id, sessionMode === 'offline');
+        const result = await loadDashboardOverview<Trip>(user.id, preferCache);
         if (generation === loadGeneration.current) setStoredRead({ accountId: user.id, result });
       }
     } finally {
@@ -45,12 +45,12 @@ export default function Dashboard() {
         setLoaded(true);
       }
     }
-  }, [user?.id, sessionMode]);
+  }, [user?.id]);
 
   useFocusEffect(useCallback(() => {
-    void load();
+    void load(sessionMode === 'offline');
     return () => { loadGeneration.current += 1; };
-  }, [load]));
+  }, [load, sessionMode]));
 
   const read = storedRead && storedRead.accountId === user?.id ? storedRead.result : null;
   const trips = read?.data?.trips ?? [];
@@ -59,7 +59,8 @@ export default function Dashboard() {
     .find((balance) => balance.currency === 'INR')?.value ?? 0;
   const balancesAvailable = rows !== null;
   const tripCount = `${trips.length} group${trips.length === 1 ? '' : 's'}`;
-  const offlineView = sessionMode === 'offline' || read?.source === 'cache';
+  const offlineView = sessionMode === 'offline' || read?.source === 'cache'
+    || read?.failure === 'offline' || read?.failure === 'server';
   const stackActions = width <= 360 || fontScale >= 1.3;
 
   return (
@@ -67,7 +68,7 @@ export default function Dashboard() {
       <TabPageHeader title="Dashboard" />
 
       <UnverifiedBanner />
-      {read ? <OfflineReadStatus result={read} /> : null}
+      {read ? <OfflineReadStatus result={read} onRetry={load} /> : null}
 
       <Card variant="primary" padding="lg" radius={RADIUS.xl}>
         <T variant="label" color={colors.primaryText} style={{ opacity: 0.85 }}>Net position</T>
@@ -77,7 +78,7 @@ export default function Dashboard() {
           </T>
         ) : !balancesAvailable ? (
           <T variant="h3" color={colors.primaryText} style={styles.balanceMessage}>
-            {BALANCE_COPY.unavailable}
+            —
           </T>
         ) : (
           <AmountText
@@ -92,7 +93,7 @@ export default function Dashboard() {
           />
         )}
         <T color={colors.primaryText} style={styles.balanceSubtitle}>
-          {read?.data ? tripCount : loaded ? 'Group count unavailable' : 'Loading groups…'}
+          {read?.data ? tripCount : loaded ? 'Connect to refresh your groups' : 'Loading groups…'}
         </T>
       </Card>
 
@@ -110,8 +111,9 @@ export default function Dashboard() {
       {!loaded ? (
         <SkeletonCard count={3} />
       ) : !read?.data ? (
-        <EmptyState icon="alert" title="Groups unavailable offline"
+        <EmptyState icon="alert" title={readFailureTitle(read)}
           body={read?.error || 'Open your groups online to save a copy on this device.'}
+          ctaLabel="Retry" ctaIcon="refresh" onCta={load}
           testID="dash-unavailable" />
       ) : trips.length === 0 ? (
         <EmptyState

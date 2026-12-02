@@ -3,7 +3,7 @@ import React, { useCallback, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useAuth } from '../../src/AuthContext';
-import { loadDashboardOverview, type DashboardOverview, type ReadResult } from '../../src/offlineReads';
+import { loadDashboardOverview, readFailureTitle, type DashboardOverview, type ReadResult } from '../../src/offlineReads';
 import OfflineReadStatus from '../../src/OfflineReadStatus';
 import { useTheme } from '../../src/ThemeContext';
 import { COMPONENT_SIZE, SPACING } from '../../src/theme';
@@ -83,13 +83,13 @@ export default function Trips() {
     }
   }, []);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (preferCache = false) => {
     const generation = ++loadGeneration.current;
     setRefreshing(true);
     try {
       if (user?.id) {
         const queue = loadQueue(user.id);
-        const result = await loadDashboardOverview<Trip>(user.id, sessionMode === 'offline');
+        const result = await loadDashboardOverview<Trip>(user.id, preferCache);
         if (generation === loadGeneration.current) setStoredRead({ accountId: user.id, result });
         await queue;
       }
@@ -99,12 +99,12 @@ export default function Trips() {
         setLoaded(true);
       }
     }
-  }, [user?.id, sessionMode, loadQueue]);
+  }, [user?.id, loadQueue]);
 
   useFocusEffect(useCallback(() => {
-    void load();
+    void load(sessionMode === 'offline');
     return () => { loadGeneration.current += 1; };
-  }, [load]));
+  }, [load, sessionMode]));
 
   useFocusEffect(useCallback(() => {
     if (!user?.id) return () => {};
@@ -116,7 +116,8 @@ export default function Trips() {
 
   const read = storedRead && storedRead.accountId === user?.id ? storedRead.result : null;
   const trips = read?.data?.trips ?? [];
-  const offlineView = sessionMode === 'offline' || read?.source === 'cache';
+  const offlineView = sessionMode === 'offline' || read?.source === 'cache'
+    || read?.failure === 'offline' || read?.failure === 'server';
   const queue = storedQueue?.accountId === user?.id ? storedQueue : null;
 
   const discardPayment = async () => {
@@ -166,7 +167,7 @@ export default function Trips() {
         )}
       />
 
-      {read ? <OfflineReadStatus result={read} /> : null}
+      {read ? <OfflineReadStatus result={read} onRetry={load} /> : null}
       {queue?.error ? <T variant="caption" color={colors.warning} testID="trips-queue-error">
         Pending transactions could not be read on this device.
       </T> : null}
@@ -223,8 +224,9 @@ export default function Trips() {
       {!loaded ? (
         <SkeletonCard count={4} />
       ) : !read?.data ? (
-        <EmptyState icon="alert" title="Groups unavailable offline"
+        <EmptyState icon="alert" title={readFailureTitle(read)}
           body={read?.error || 'Open your groups online to save a copy on this device.'}
+          ctaLabel="Retry" ctaIcon="refresh" onCta={load}
           testID="trips-unavailable" />
       ) : trips.length === 0 ? (
         <EmptyState

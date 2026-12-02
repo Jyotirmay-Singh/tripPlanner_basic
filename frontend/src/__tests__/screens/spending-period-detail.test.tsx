@@ -13,7 +13,7 @@ jest.mock('expo-router', () => {
     Stack: { Screen: (props: any) => R.createElement('StackScreen', props) },
     useLocalSearchParams: () => mockParams,
     useRouter: () => ({ push: mockPush }),
-    useFocusEffect: (callback: any) => R.useEffect(() => { callback(); }, []),
+    useFocusEffect: (callback: any) => R.useEffect(() => callback(), []),
   };
 });
 jest.mock('../../AuthContext', () => ({

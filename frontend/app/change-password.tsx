@@ -117,7 +117,7 @@ export default function ChangePassword() {
         {offline || emailFeaturesEnabled === false ? (
           <T variant="caption" muted>{offline
             ? 'Connect to request a password reset email.'
-            : 'Email recovery is temporarily unavailable. Please try again later.'}</T>
+            : 'Email recovery is paused. Please try again later.'}</T>
         ) : null}
       </Card>
     </FormScreen>

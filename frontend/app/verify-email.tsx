@@ -82,7 +82,7 @@ export default function VerifyEmail() {
           {!resetRequested ? (
             <>
               <T muted testID="verify-recovery-email">We’ll send the reset link to {recoveryEmail}.</T>
-              {emailFeaturesEnabled === false ? <T muted>Email recovery is temporarily unavailable. Please try again later.</T> : null}
+              {emailFeaturesEnabled === false ? <T muted>Email recovery is paused. Please try again later.</T> : null}
               <Button
                 label="Send password reset link"
                 icon="mail"

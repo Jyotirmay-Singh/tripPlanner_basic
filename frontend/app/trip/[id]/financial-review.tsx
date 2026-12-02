@@ -103,7 +103,7 @@ export default function FinancialReview() {
       setIntents([...work].sort((a, b) => Number(b.id === focusIntentId) - Number(a.id === focusIntentId))); setTransfers(balances.transfers); setAccountingWallets(balances.members);
       if (focused) setHistory(focused);
       setLoadFailed(false);
-      if (!complete.complete) setError('Financial review is unavailable until the group migration is approved and completed.');
+      if (!complete.complete) setError('Financial review needs an approved, completed group migration.');
     } catch (failure: unknown) {
       if (account.current === actor && generation.current === pass) setError(failure instanceof Error ? failure.message : 'Connect and refresh financial review.');
     }
@@ -227,7 +227,7 @@ export default function FinancialReview() {
         {(admin || row.created_by === user?.id) && <Button label="Withdraw proposal" variant="ghost" onPress={() => correctionAction(row, 'withdraw')} />}
         {(admin || row.created_by === user?.id) && <Button label="Renew review after expiry or changes" variant="secondary" onPress={() => void run(async (token, valid) => {
           const detail = await api<Correction>(`/trips/${id}/corrections/${row.id}`, { authToken: token });
-          if (!detail.renewal_request) throw new Error('The original review is unavailable. Start a new correction.');
+          if (!detail.renewal_request) throw new Error('The original review could not be found. Start a new correction.');
           if (valid()) setRequest({ ...detail.renewal_request,
             renewal: { id: detail.id, version: detail.version, plan_hash: detail.plan_hash } });
         })} />}

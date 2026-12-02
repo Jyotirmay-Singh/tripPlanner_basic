@@ -112,7 +112,7 @@ export function classifyChatError(error: any): ChatFailure {
   if (status === 404) {
     return {
       code: 'unavailable', status, retryable: false,
-      message: 'Group chat is unavailable on the connected server.',
+      message: 'Group chat could not be opened on the connected server. Try reconnecting.',
     };
   }
   if (status === 409) {
@@ -131,7 +131,7 @@ export function classifyChatError(error: any): ChatFailure {
   if (status != null && status >= 500) {
     return {
       code: 'server', status, retryable: true,
-      message: 'Group chat is temporarily unavailable.',
+      message: 'Group chat is reconnecting. Please try again.',
     };
   }
   if (error?.code === 'timeout') {

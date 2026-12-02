@@ -15,6 +15,11 @@ let mockCaptureEnabled = false;
 let mockSessionMode: 'online' | 'offline' = 'online';
 let mockReviewId: string | undefined;
 let mockUser = { id: 'payer-user', is_super_admin: false };
+const mountedPages: any[] = [];
+
+afterEach(() => {
+  act(() => { mountedPages.splice(0).forEach(page => page.unmount()); });
+});
 
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: 'trip-1', reviewId: mockReviewId }),
@@ -44,6 +49,7 @@ jest.mock('../../api', () => ({
 jest.mock('../../AuthContext', () => ({ useAuth: () => ({ user: mockUser, sessionMode: mockSessionMode }) }));
 jest.mock('../../offlineStore', () => ({ offlineStore: {
   getPaymentProtocolVersion: jest.fn(async () => 1),
+  putTripReadBundle: jest.fn(async () => {}),
 } }));
 jest.mock('../../offlinePayments', () => ({
   paymentCaptureActive: () => mockCaptureEnabled,
@@ -120,6 +126,7 @@ const members = [
 ];
 const balance = {
   currency: 'INR',
+  net: { payer: -50, recipient: 50, 'admin-member': 0 },
   members,
   transfers: [{ from_member_id: 'payer', to_member_id: 'recipient', amount: 50 }],
 };
@@ -154,6 +161,7 @@ async function mountAs(
     await Promise.resolve();
     await Promise.resolve();
   });
+  mountedPages.push(renderer);
   return renderer;
 }
 

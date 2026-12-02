@@ -1,7 +1,7 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useAuth } from '../src/AuthContext';
-import { loadTripList, type ReadResult } from '../src/offlineReads';
+import { loadTripList, readFailureTitle, type ReadResult } from '../src/offlineReads';
 import OfflineReadStatus from '../src/OfflineReadStatus';
 import T from '../src/T';
 import { Screen, ListRow, EmptyState, SkeletonCard } from '../src/ui';
@@ -18,12 +18,12 @@ export default function AddTab() {
   const [loaded, setLoaded] = useState(false);
   const generation = useRef(0);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (preferCache = false) => {
     const current = ++generation.current;
     setRefreshing(true);
     try {
       if (user?.id) {
-        const result = await loadTripList<Trip>(user.id, sessionMode === 'offline');
+        const result = await loadTripList<Trip>(user.id, preferCache);
         if (current === generation.current) setStoredRead({ accountId: user.id, result });
       }
     } finally {
@@ -32,12 +32,12 @@ export default function AddTab() {
         setLoaded(true);
       }
     }
-  }, [user?.id, sessionMode]);
+  }, [user?.id]);
 
   useFocusEffect(useCallback(() => {
-    void load();
+    void load(sessionMode === 'offline');
     return () => { generation.current += 1; };
-  }, [load]));
+  }, [load, sessionMode]));
 
   const read = storedRead && storedRead.accountId === user?.id ? storedRead.result : null;
   const trips = read?.data ?? [];
@@ -46,13 +46,14 @@ export default function AddTab() {
   return (
     <Screen edges={['left', 'right', 'bottom']} refreshing={refreshing} onRefresh={load}>
       <T muted>Choose a group for this transaction.</T>
-      {read ? <OfflineReadStatus result={read} /> : null}
+      {read ? <OfflineReadStatus result={read} onRetry={load} /> : null}
 
       {!loaded ? (
         <SkeletonCard count={3} />
       ) : !read?.data ? (
-        <EmptyState icon="alert" title="Group picker unavailable offline"
+        <EmptyState icon="alert" title={readFailureTitle(read)}
           body={read?.error || 'Open your groups online to save a list on this device.'}
+          ctaLabel="Retry" ctaIcon="refresh" onCta={load}
           testID="add-unavailable" />
       ) : trips.length === 0 ? (
         <EmptyState

@@ -27,7 +27,7 @@ export function sumAmounts(values: unknown[]): string | null {
   return result.toString();
 }
 export function settlementMoney(value: string | null | undefined, currency: string, accessible = false): string {
-  if (typeof value !== 'string' || !/^-?\d+$/.test(value)) return 'Unavailable';
+  if (typeof value !== 'string' || !/^-?\d+$/.test(value)) return '—';
   const negative = value.startsWith('-');
   const digits = BigInt(negative ? value.slice(1) : value).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   const definition = currencyDefinition(currency);
@@ -68,7 +68,7 @@ export function eligibleFamilyShares(rows: CoveragePerson[], wallets: Settlement
     && mine.has(row.debtor_wallet_id) && positive(row.actionable_amount) && row.remaining_amount !== null);
 }
 export function footerProgress(summary: CoverageSummary | undefined): string {
-  if (!summary) return 'Settlement progress unavailable';
+  if (!summary) return 'Connect to refresh settlement progress';
   if (summary.review_required || summary.settled_count == null || summary.participant_count == null
     || !Number.isInteger(summary.settled_count) || !Number.isInteger(summary.participant_count)
     || summary.settled_count < 0 || summary.participant_count < summary.settled_count)
@@ -127,6 +127,6 @@ export function settlementError(error: unknown): string {
     return 'This person cannot receive UPI here. Choose another person in the receiving wallet, or report cash or bank payment already made.';
   if (code === 'insufficient_authority' || code === 'wrong_payer') return 'Your current account cannot perform this action. Refresh to check your access.';
   if (code === 'cash_party_binding_required') return 'Choose the actual paying and receiving people for every payment.';
-  if (code === 'conversion_unavailable') return 'UPI conversion is unavailable. Try again, or report cash or bank payment already made.';
-  return error instanceof Error ? error.message : 'Settlement is unavailable. Connect and refresh to try again.';
+  if (code === 'conversion_unavailable') return 'UPI conversion could not be loaded. Try again, or report cash or bank payment already made.';
+  return error instanceof Error ? error.message : 'Connect and refresh to review settlement.';
 }

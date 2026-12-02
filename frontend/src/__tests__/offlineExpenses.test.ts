@@ -100,7 +100,7 @@ it('does not claim a failed write, but recognizes a matching row after an uncert
 it('holds capture when the server expense protocol was not verified', async () => {
   store.getExpenseProtocolVersion.mockResolvedValue(0);
   await expect(captureExpense(makeExpenseOutboxItem('account-1', trip, base, uuid)))
-    .rejects.toThrow('Expense sync is unavailable');
+    .rejects.toThrow('Expense sync needs a connection');
   expect(store.enqueueOutbox).not.toHaveBeenCalled();
 });
 

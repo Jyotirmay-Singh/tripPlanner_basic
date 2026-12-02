@@ -116,7 +116,7 @@ export default function EditTrip() {
 
   if (!trip) {
     return <FormScreen>
-      {loadError ? <EmptyState icon="alert" title="Group settings unavailable" body={loadError}
+      {loadError ? <EmptyState icon="alert" title="Could not load group settings" body={loadError}
         ctaLabel="Try again" onCta={() => setLoadAttempt((attempt) => attempt + 1)} testID="et-load-error" />
         : <SkeletonCard count={3} />}
     </FormScreen>;

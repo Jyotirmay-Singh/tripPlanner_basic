@@ -38,7 +38,7 @@ export function makePaymentOutboxItem(
 ): PendingPayment {
   if (!accountId || !trip.id || !Number.isFinite(fetchedAt)
     || balances.currency !== trip.currency || transfer.from_member_id === transfer.to_member_id) {
-    throw new Error('The saved payment suggestion is unavailable. Refresh the group.');
+    throw new Error('The saved payment suggestion needs a refresh. Open the group while connected.');
   }
   const suggested = balances.transfers.find((row) =>
     row.from_member_id === transfer.from_member_id && row.to_member_id === transfer.to_member_id);
@@ -75,7 +75,7 @@ export function makePaymentOutboxItem(
 
 export async function capturePayment(item: PendingPayment, reviewId?: string): Promise<void> {
   if (await offlineStore.getPaymentProtocolVersion(item.accountId) !== 1) {
-    throw new Error('Payment sync is unavailable. Connect and try again.');
+    throw new Error('Payment sync needs a connection. Connect and try again.');
   }
   try {
     if (reviewId) await offlineStore.replaceReviewPayment(item.accountId, reviewId, item);

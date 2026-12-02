@@ -129,7 +129,7 @@ async function launchUpiApp(
     return {
       ok: false,
       status: 'module_unavailable',
-      message: 'UPI app launching is unavailable in this build. The UPI ID was copied.',
+      message: 'Open your UPI app separately. The UPI ID was copied.',
       copied: true,
       app,
     };

@@ -18,7 +18,7 @@ jest.mock('expo-router', () => {
     Stack: { Screen: (p: any) => R.createElement('StackScreen', p) },
     useLocalSearchParams: () => ({ id: 't1', mid: 'a' }),
     useRouter: () => ({ push: mockPush }),
-    useFocusEffect: (cb: any) => R.useEffect(() => { cb(); }, []),
+    useFocusEffect: (cb: any) => R.useEffect(() => cb(), []),
   };
 });
 jest.mock('../../T', () => {

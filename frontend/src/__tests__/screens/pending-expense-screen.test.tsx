@@ -123,7 +123,7 @@ it('shows a readable unavailable-member fallback for legacy orphaned rows', asyn
   let renderer: any;
   await act(async () => { renderer = TestRenderer.create(<PendingExpenseDetail />); });
   const text = renderer.root.findAllByType('T').map((node: any) => node.props.children).flat().join(' ');
-  expect(text).toContain('Member unavailable');
+  expect(text).toContain('Member not recorded');
   expect(text).not.toContain('member-1');
 });
 
@@ -137,7 +137,7 @@ it('keeps a malformed rejected local payload open for review and explicit discar
   await act(async () => { renderer = TestRenderer.create(<PendingExpenseDetail />); });
   expect(renderer.root.findByProps({ testID: 'pending-discard' })).toBeTruthy();
   expect(renderer.root.findAllByProps({ testID: 'pending-retry' })).toHaveLength(0);
-  expect(renderer.root.findAllByType('T').map((node: any) => node.props.children)).toContain('Amount unavailable');
+  expect(renderer.root.findAllByType('T').map((node: any) => node.props.children)).toContain('Refresh to see amount');
 });
 
 it('shows the server quote and requires an explicit tap before queuing a foreign expense', async () => {
@@ -191,7 +191,7 @@ it('explains an unavailable conversion rate while retaining the pending expense'
   let renderer: any;
   await act(async () => { renderer = TestRenderer.create(<PendingExpenseDetail />); });
   expect(renderer.root.findByProps({ testID: 'pending-conversion-wait' }).props.children)
-    .toContain('Conversion rate unavailable');
+    .toContain('Conversion rate needs a connection');
   expect(renderer.root.findByProps({ testID: 'pending-conversion-refresh' }).props.variant)
     .toBe('primary');
   expect(mockCaptureExpense).not.toHaveBeenCalled();

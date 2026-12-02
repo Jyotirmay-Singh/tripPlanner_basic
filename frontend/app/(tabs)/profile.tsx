@@ -93,7 +93,7 @@ export default function Profile() {
         onPress={offline ? undefined : () => router.push(mobileProfileHref())}
         testID="profile-mobile-number"
         accessibilityLabel={`Mobile number, ${
-          offline ? 'unavailable offline'
+          offline ? 'connect to view'
             : user?.mobile_number ? formatMobileForDisplay(user.mobile_number) : 'not set'
         }`}
         style={styles.row}
@@ -102,7 +102,7 @@ export default function Profile() {
         <View style={styles.paymentCopy}>
           <T variant="h4">Mobile number</T>
           <T muted variant="caption" numberOfLines={1} testID="profile-mobile-value">
-            {offline ? 'Unavailable offline' : user?.mobile_number
+            {offline ? 'Connect to view' : user?.mobile_number
               ? formatMobileForDisplay(user.mobile_number)
               : 'Add mobile number'}
           </T>
@@ -116,7 +116,7 @@ export default function Profile() {
           disabled={offline}
           testID="profile-payment-details"
           accessibilityRole="button"
-          accessibilityLabel={`Payment details, ${offline ? 'unavailable offline' : user?.upi_id || 'UPI ID not set'}`}
+          accessibilityLabel={`Payment details, ${offline ? 'connect to view' : user?.upi_id || 'UPI ID not set'}`}
           style={({ pressed, focused }: any) => [
             styles.paymentLink,
             pressed && styles.pressed,
@@ -132,7 +132,7 @@ export default function Profile() {
           <View style={styles.paymentCopy}>
             <T variant="h4">Payment details</T>
             <T muted variant="caption" numberOfLines={1} testID="profile-upi-value">
-              {offline ? 'Unavailable offline' : user?.upi_id || 'UPI ID not set'}
+              {offline ? 'Connect to view' : user?.upi_id || 'UPI ID not set'}
             </T>
           </View>
           <Icon name="chevron-right" size={18} color={colors.textMuted} />

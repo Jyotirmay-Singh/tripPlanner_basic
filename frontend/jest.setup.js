@@ -5,3 +5,7 @@
 jest.mock('react-native-keyboard-controller', () => (
   require('react-native-keyboard-controller/jest')
 ));
+
+jest.mock('@react-native-community/netinfo', () => (
+  require('@react-native-community/netinfo/jest/netinfo-mock')
+));

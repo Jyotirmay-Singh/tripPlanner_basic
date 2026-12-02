@@ -95,7 +95,7 @@ export default function NotificationSettingsRow() {
   const status = settings === null
     ? 'Checking notification status\u2026'
     : settings.permission === 'unavailable'
-      ? 'Notifications are unavailable on this device.'
+      ? 'This device does not support notifications in this app.'
       : enabled
         ? 'Group activity and join request updates are on.'
         : blocked

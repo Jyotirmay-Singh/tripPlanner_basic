@@ -67,10 +67,10 @@ export default function ReviewedSettlementHub({ trip, accountId, sessionMode, is
   const afterAction = async () => { onChanged(); await load(); };
   const ordered = [...intents].sort((a, b) => Number(b.id === activeIntentId) - Number(a.id === activeIntentId));
   return <View style={{ gap: SPACING.md }} testID="reviewed-settlement-hub">
-    {progress.source === 'cache' && <T>Saved progress — last confirmed {progress.data?.generated_at ? new Date(progress.data.generated_at).toLocaleString() : 'time unavailable'}. Connect and refresh before acting.</T>}
+    {progress.source === 'cache' && <T>Saved progress — last confirmed {progress.data?.generated_at ? new Date(progress.data.generated_at).toLocaleString() : 'time not recorded'}. Connect and refresh before acting.</T>}
     {progress.data?.availability.status === 'new_starts_disabled' && <T>New payments are paused. Existing reviews and history remain available.</T>}
     {loaded && (focusIntentId || focusAttemptId) && !intents.some(row => row.id === focusIntentId
-      || row.cash_legs.some(leg => leg.payment_attempt_id === focusAttemptId)) && <T>The requested review item is unavailable. Refresh current work or open Financial review.</T>}
+      || row.cash_legs.some(leg => leg.payment_attempt_id === focusAttemptId)) && <T>The requested review item could not be found. Refresh current work or open Financial review.</T>}
     {selection && progress.data?.snapshot_id ? <ReviewedSettlementFlow key={JSON.stringify(selection)} trip={trip} accountId={accountId}
       sessionMode={sessionMode} scope={scope} selection={selection} snapshotId={progress.data.snapshot_id} live={live}
       isAdmin={isAdmin} expenseNames={expenseNames} shareDescriptions={{}} onComplete={afterAction} onBack={() => setSelection(null)}

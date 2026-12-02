@@ -15,7 +15,10 @@ let mockRole: 'owner' | 'admin' | 'member' | null = null;
 let mockUser: any = { id: 'u1', email: 'member@gmail.com', is_super_admin: false };
 let mockSearchParams = { id: 't1' };
 
-jest.mock('@react-native-community/netinfo', () => ({ __esModule: true, default: { fetch: async () => ({ isConnected: true, isInternetReachable: true }) } }));
+jest.mock('@react-native-community/netinfo', () => ({ __esModule: true, default: {
+  fetch: async () => ({ isConnected: true, isInternetReachable: true }),
+  addEventListener: () => () => {},
+} }));
 
 jest.mock('../../api', () => ({
   readExpenses: jest.fn(async (id: string) => ({ items: await require('../../api').api(`/trips/${id}/expenses`), complete: true })),
@@ -971,8 +974,8 @@ describe('Budget Used card', () => {
     [undefined, 'No budget set'],
     [null, 'No budget set'],
     [0, 'No budget set'],
-    [-1, 'Budget usage unavailable'],
-    [Number.NaN, 'Budget usage unavailable'],
+    [-1, 'Budget needs a refresh'],
+    [Number.NaN, 'Budget needs a refresh'],
   ])('handles budget %p without a misleading progress indicator', async (budget, state) => {
     const renderer = await mountTrip({ budget, expenses: [expense(50_000)] });
     const card = hostByTestID(renderer.root, 'Card', 'trip-budget-used-card');
@@ -1011,7 +1014,7 @@ describe('Budget Used card', () => {
     const invalidRenderer = await mountTrip({ budget: 100, expenses: [expense(Number.POSITIVE_INFINITY)] });
     const invalidCard = hostByTestID(invalidRenderer.root, 'Card', 'trip-budget-used-card');
     expect(textContent(hostByTestID(invalidCard, 'T', 'trip-budget-used-state')))
-      .toBe('Budget usage unavailable');
+      .toBe('Budget needs a refresh');
     expect(invalidCard.findAllByType('ProgressBar' as any)).toHaveLength(0);
   });
 

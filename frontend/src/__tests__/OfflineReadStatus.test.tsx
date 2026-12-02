@@ -5,6 +5,11 @@ import OfflineReadStatus from '../OfflineReadStatus';
 
 let mockWrites = true;
 
+jest.mock('expo-router', () => {
+  const R = require('react');
+  return { useFocusEffect: (callback: () => void) => { R.useEffect(callback, [callback]); } };
+});
+
 jest.mock('../AuthContext', () => ({ useAuth: () => ({ sessionMode: 'online' }) }));
 jest.mock('../ThemeContext', () => ({ useTheme: () => ({ colors: {
   surfaceMuted: '#eee', border: '#ccc', textMain: '#111', textMuted: '#555',
@@ -66,4 +71,32 @@ it('describes only cached viewing while offline writes remain disabled', async (
   expect(modal.props.message).toContain('Adding expenses and payments needs a connection');
   await act(async () => { renderer!.unmount(); });
   mockWrites = true;
+});
+
+it.each([
+  ['offline', "You're offline"],
+  ['server', 'Reconnecting to server'],
+])('shows %s even when no saved copy exists and retries the live read', async (failure, label) => {
+  const retry = jest.fn().mockResolvedValue(undefined);
+  let renderer: any;
+  await act(async () => {
+    renderer = TestRenderer.create(<OfflineReadStatus
+      result={{ source: 'unavailable', failure: failure as 'offline' | 'server' }} onRetry={retry} />);
+  });
+  expect(JSON.stringify(renderer.toJSON())).toContain(label);
+  expect(JSON.stringify(renderer.toJSON())).not.toMatch(/unavailable/i);
+  await act(async () => {
+    renderer.root.findByProps({ testID: 'offline-notice-retry' }).props.onPress();
+  });
+  expect(retry).toHaveBeenCalledTimes(1);
+  await act(async () => { renderer.unmount(); });
+});
+
+it('does not mislabel access errors as offline', async () => {
+  let renderer: any;
+  await act(async () => {
+    renderer = TestRenderer.create(<OfflineReadStatus result={{ source: 'unavailable', failure: 'access' }} />);
+  });
+  expect(renderer.root.findAllByProps({ testID: 'offline-read-status' })).toHaveLength(0);
+  await act(async () => { renderer.unmount(); });
 });
