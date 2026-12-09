@@ -8,12 +8,10 @@ versions, dated results and remaining requirements. As of 20 November 2026, Goog
 publication is pending; this documentation update does not change the installed application.
 Native Google sign-in and Android notifications require a configured standalone build.
 
-The combined backend and website now require current age/terms review. If your installed
-APK asks for review but has no review screen, sign in at
-<https://tripsplitter-web.vercel.app/community-settings> and complete it using your real age
-group. Build 29 includes the native safety flow but remains a candidate pending the hosted
-chat transport check; the public download still serves build 28. Preserve existing app data
-and pending entries. See [the integration report](docs/releases/android-1.0.0-build-29.md).
+The updated source lets people use groups without declaring an age group, obtaining guardian
+approval, or accepting Terms. Installed public APKs get the new online behavior once the updated
+API is live. Test builds with their own review screens need a client update to remove those screens.
+See the [community access update](docs/APP_FEATURE_INVENTORY.md#community-access-update).
 
 ---
 
@@ -25,16 +23,13 @@ and pending entries. See [the integration report](docs/releases/android-1.0.0-bu
    - **Your name** (e.g. *Riddhi*)
    - **Gmail address** (used for login, verification, and password recovery)
    - **Password** (at least 9 characters), entered twice for confirmation
-3. Tap **Create account**. You are signed in and complete the Community safety review before entering groups.
+3. Tap **Create account** to sign in.
 4. Alternatively, choose **Continue with Google**. A new Google user creates a local password once before entering the app.
-5. Review the Privacy policy and Terms, choose your age group and accept the current terms.
-   People aged 13–17 need a parent or guardian's consent and adult-verification review before group access.
-   Under-13 accounts can contact support or request deletion. Existing accounts complete the same review.
-6. New accounts are then offered an optional **mobile number**. Choose a country and enter or paste
+5. New accounts are offered an optional **mobile number**. Choose a country and enter or paste
    an international number, then tap **Save and continue** or **Not now**.
-7. New accounts are then offered optional **UPI ID** setup. Enter an ID such as `name@bank`, or tap
+6. New accounts are then offered optional **UPI ID** setup. Enter an ID such as `name@bank`, or tap
    **Skip for now**. If you opened an invite, every setup step preserves that invitation. New Google
-   users complete the required local password first, then Community safety, Mobile and UPI.
+   users complete the required local password before the optional mobile and UPI setup.
 
 ### 1.2 Sign in (next time)
 - Sign in with **Google**, or use your remembered Gmail address and **password**.
@@ -134,14 +129,11 @@ APK retains its own capabilities until updated. Final Play acceptance remains pe
   link to contact **teamsplitora@gmail.com**. Support verifies ownership and reviews retained shared
   records. Never send a password, UPI PIN or identity-document image by email.
 
-### 1.7 Community safety and guardian controls
-- Open **Profile → Community safety** to review the current terms, blocked people and guardian settings.
-- Ages 13–17 require consent from a parent or legal guardian using a verified adult Gmail account.
-  Create a guardian code and share it privately. The guardian enters it in their own Community safety
-  screen, reviews the account and chooses chat, receipt-photo and mobile/UPI-sharing permissions.
-  Contact support to complete the separate adult identity and relationship review. Codes last seven days.
-- Approved guardians can change each permission or **Withdraw account consent**. Withdrawal stops
-  group access until consent is renewed and reviewed. Incorrect age groups must be corrected through support.
+### 1.7 Community safety
+- Open **Profile → Community safety** to manage blocked people and reach support. **Privacy** and
+  **Terms** are available from Profile and sign-in.
+- Saving an optional mobile number or UPI ID lets authorized group members use it for contact or
+  payments. A value hidden by the previous policy stays private until you save it again.
 - Reports go to the application administrator. Contact **teamsplitora@gmail.com** for safety help or
   an appeal. Do not include passwords or payment credentials in a report.
 

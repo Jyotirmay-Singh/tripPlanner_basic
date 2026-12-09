@@ -3,6 +3,7 @@ import { Image } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { api, getToken, reportedReceiptUrl } from '../src/api';
 import { useAuth } from '../src/AuthContext';
+import { useCommunity } from '../src/CommunityProvider';
 import type { CommunityReportCase } from '../src/communitySafety';
 import T from '../src/T';
 import { Button, Card, Input, Screen } from '../src/ui';
@@ -83,6 +84,7 @@ export default function Moderation() {
 
 function ModerationQueue() {
   const { user } = useAuth();
+  const reviewRequired = useCommunity().state?.review_required !== false;
   const [reports, setReports] = useState<CommunityReportCase[]>([]);
   const [guardians, setGuardians] = useState<GuardianReview[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -109,14 +111,14 @@ function ModerationQueue() {
     try {
       const [cases, reviews] = await Promise.all([
         request<{ items: CommunityReportCase[] }>('/admin/safety/reports'),
-        request<{ items: GuardianReview[] }>('/admin/safety/guardians'),
+        reviewRequired ? request<{ items: GuardianReview[] }>('/admin/safety/guardians') : { items: [] },
       ]);
       if (requestGeneration !== generation.current || account.current !== user.id) return;
       setReports(cases.items); setGuardians(reviews.items); setError(null);
     } catch (failure: any) {
       if (requestGeneration === generation.current) setError(failure?.message || 'The moderation queue could not be loaded.');
     } finally { if (requestGeneration === generation.current) setLoading(false); }
-  }, [request, user?.id, user?.is_super_admin]);
+  }, [request, user?.id, user?.is_super_admin, reviewRequired]);
   useFocusEffect(useCallback(() => { void refresh(); return () => { generation.current += 1; }; }, [refresh]));
   if (!user?.is_super_admin) return <Screen><T>Application administrator access is required.</T></Screen>;
   return <Screen edges={['left', 'right', 'bottom']} testID="moderation-screen">
@@ -124,8 +126,8 @@ function ModerationQueue() {
     <Button label="Refresh queue" onPress={() => { void refresh(); }} loading={loading} />
     {error ? <T accessibilityLiveRegion="polite">{error}</T> : null}
     {reports.map((item) => <ReportCard key={item.id} item={item} refresh={refresh} request={request} />)}
-    {guardians.map((item) => <GuardianCard key={item.id} item={item} refresh={refresh} request={request} />)}
-    {!loading && !error && !reports.length && !guardians.length ? <T>The review queue is clear.</T> : null}
+    {reviewRequired ? guardians.map((item) => <GuardianCard key={item.id} item={item} refresh={refresh} request={request} />) : null}
+    {!loading && !error && !reports.length && (!reviewRequired || !guardians.length) ? <T>The review queue is clear.</T> : null}
     <Card><T variant="h3">Restore community posting after appeal</T>
       <Input label="Account identifier from the reviewed case" value={restoreId} onChangeText={setRestoreId} />
       <Button label="Restore community posting" variant="secondary" disabled={!restoreId.trim() || loading}

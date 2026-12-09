@@ -1,5 +1,17 @@
 # App Feature Inventory
 
+## Community access update
+
+The default API policy lets signed-in users use groups without age declaration, guardian approval,
+or Terms acceptance. The updated clients show review screens only when the server requires them.
+The API still checks group membership and moderation restrictions. A previously hidden mobile number
+or UPI ID stays private until the account holder saves that value again.
+
+The backend flag `COMMUNITY_REVIEW_REQUIRED` defaults to `false`. Set it to `true` to restore the
+previous review for rollback. Existing public APKs, including Build 30, get the updated online join
+behavior when the new API is deployed. QA build 27 and candidate 29 need a signed client update to
+remove their built-in review screens and offline checks.
+
 ## Combined main integration — 20 November 2026
 
 Both release branches are merged into main. Community safety, policies and mandatory terms

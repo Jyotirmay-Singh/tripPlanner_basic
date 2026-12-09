@@ -39,6 +39,7 @@ export default function CommunitySettings() {
 function CommunitySettingsForm() {
   const { user, refreshUserProfile, pendingInvitePath, sessionMode } = useAuth();
   const { state, loading, error, refresh } = useCommunity();
+  const reviewRequired = state?.review_required !== false;
   const { confirmAndSignOut } = useLogout();
   const router = useRouter();
   const [age, setAge] = useState<CommunityAgeBand | null>(null);
@@ -81,16 +82,16 @@ function CommunitySettingsForm() {
     finally { if (mounted.current) setBusy(false); }
   }
 
-  if (!user) return <Screen><T>Sign in to review your community settings.</T>
+  if (!user) return <Screen><T>Sign in to manage your safety settings.</T>
     <Button label="Sign in" onPress={() => router.replace('/(auth)/login')} /><LegalLinks /></Screen>;
 
   return <Screen edges={['left', 'right', 'bottom']} testID="community-settings">
     <T variant="h1">Community safety</T>
-    <T muted>Review how shared content is handled and manage your safety settings.</T>
+    <T muted>Manage blocked people and get account support.</T>
     {loading ? <T accessibilityRole="progressbar">Loading settings…</T> : null}
     {error ? <Card><T color="#B42318">{error}</T><Button label="Retry" onPress={() => { void refresh(); }} /></Card> : null}
     {message ? <T accessibilityLiveRegion="polite" testID="community-result">{message}</T> : null}
-    {state && !state.accepted ? <Card>
+    {state && reviewRequired && !state.accepted ? <Card>
       <T variant="h3">Age group and terms</T>
       <T>Choose your age group. The same review applies to new and existing accounts.</T>
       <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
@@ -110,9 +111,9 @@ function CommunitySettingsForm() {
           } });
         }); }} />
     </Card> : null}
-    {state?.age_band === 'under_13' ? <Card><T>Splitora is available from age 13. You can request account deletion or contact support below.</T></Card> : null}
+    {reviewRequired && state?.age_band === 'under_13' ? <Card><T>Splitora is available from age 13. You can request account deletion or contact support below.</T></Card> : null}
     {state?.suspended ? <Card><T>Community posting is suspended. Contact {SUPPORT_EMAIL} to appeal.</T></Card> : null}
-    {state?.accepted && state.age_band === '13_17' ? <Card>
+    {reviewRequired && state?.accepted && state.age_band === '13_17' ? <Card>
       <T variant="h3">Parent or guardian approval</T>
       <T>Your parent or guardian uses their own verified adult account to review the request. Group access starts after adult-verification review. Your guardian chooses chat, receipt and contact-sharing permissions.</T>
       {state.guardian_status ? <T testID="guardian-status">Status · {state.guardian_status.replaceAll('_', ' ')}</T> : null}
@@ -134,7 +135,7 @@ function CommunitySettingsForm() {
         <Button label="Copy guardian code" variant="secondary" onPress={() => { void Clipboard.setStringAsync(issuedCode); }} />
       </> : null}
     </Card> : null}
-    {state?.accepted && state.age_band === '18_plus' ? <Card>
+    {reviewRequired && state?.accepted && state.age_band === '18_plus' ? <Card>
       <T variant="h3">Review a teen’s guardian request</T>
       <T>Use the code shared privately by your child. Your Gmail must be verified. Adult identity and relationship are reviewed before access is enabled.</T>
       <Input label="Guardian code" value={code} autoCapitalize="none" testID="guardian-review-code"
@@ -160,7 +161,7 @@ function CommunitySettingsForm() {
           }); }} />
       </> : null}
     </Card> : null}
-    {state?.children.map((child) => <Card key={child.id}>
+    {reviewRequired ? state?.children.map((child) => <Card key={child.id}>
       <T variant="h3">Guardian controls for {child.name}</T><T muted>{child.status.replaceAll('_', ' ')}</T>
       {(Object.keys(CONTROL_LABELS) as (keyof GuardianControls)[]).map((field) => <Button key={field}
         label={`${child[field] ? 'Disable' : 'Enable'} ${CONTROL_LABELS[field].toLowerCase()}`} variant="secondary"
@@ -174,7 +175,7 @@ function CommunitySettingsForm() {
         disabled={busy || !online} onPress={() => { void perform(async () => {
           await api(`/safety/children/${child.id}/consent`, { method: 'DELETE' });
         }); }} /> : null}
-    </Card>)}
+    </Card>) : null}
     {state?.blocks.length ? <Card><T variant="h3">Blocked people</T>
       {state.blocks.map((block) => <Button key={block.blocked_user_id} label={`Unblock ${block.name}`}
         variant="secondary" disabled={busy || !online} onPress={() => { void perform(async () => {

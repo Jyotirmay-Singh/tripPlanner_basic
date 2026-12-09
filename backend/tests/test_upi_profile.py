@@ -172,7 +172,8 @@ def test_explicit_null_clears_both_fields(client, fake_users, as_user):
     assert response.json()["upi_updated_at"] is None
     assert fake_users.update_one.await_args.args == (
         {"id": CURRENT_USER["id"]},
-        {"$unset": {"upi_id": "", "upi_updated_at": ""}, "$inc": {"recipient_account_revision": 1}},
+        {"$unset": {"upi_id": "", "upi_updated_at": "", "upi_id_shared": ""},
+         "$inc": {"recipient_account_revision": 1}},
     )
 
 

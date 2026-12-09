@@ -3,12 +3,16 @@ import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 
 let mockUser: any;
+let mockReviewRequired: boolean | undefined;
 const mockApi = jest.fn();
 jest.mock('expo-router', () => {
   const R = require('react');
   return { useFocusEffect: (effect: any) => R.useEffect(effect, [effect]) };
 });
 jest.mock('../AuthContext', () => ({ useAuth: () => ({ user: mockUser }) }));
+jest.mock('../CommunityProvider', () => ({
+  useCommunity: () => ({ state: { review_required: mockReviewRequired } }),
+}));
 jest.mock('../api', () => ({
   api: (...args: any[]) => mockApi(...args),
   getToken: jest.fn(),
@@ -28,7 +32,18 @@ import Moderation from '../../app/moderation';
 
 beforeEach(() => {
   mockUser = { id: 'operator-a', is_super_admin: true };
+  mockReviewRequired = undefined;
   mockApi.mockReset();
+});
+
+it('loads reports with the guardian workflow disabled', async () => {
+  mockReviewRequired = false;
+  mockApi.mockResolvedValue({ items: [] });
+  let view: ReturnType<typeof TestRenderer.create>;
+  await act(async () => { view = TestRenderer.create(<Moderation />); });
+
+  expect(mockApi.mock.calls.map(([path]) => path)).toEqual(['/admin/safety/reports']);
+  act(() => view!.unmount());
 });
 
 it('clears sensitive cases immediately and cancels old requests when the account changes', async () => {

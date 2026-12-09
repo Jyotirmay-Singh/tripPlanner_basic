@@ -1,4 +1,4 @@
-import { api } from './api';
+import { api, type ApiError } from './api';
 
 export const COMMUNITY_TERMS_VERSION = '2026-11-13';
 export const SUPPORT_EMAIL = 'teamsplitora@gmail.com';
@@ -6,6 +6,7 @@ export type CommunityAgeBand = 'under_13' | '13_17' | '18_plus';
 export type CommunityPermissions = { account: boolean; chat: boolean; receipts: boolean; contacts: boolean };
 export type GuardianControls = { chat_enabled: boolean; receipts_enabled: boolean; contacts_enabled: boolean };
 export type CommunityState = {
+  review_required?: boolean;
   terms_version: string;
   accepted: boolean;
   age_band?: CommunityAgeBand | null;
@@ -23,3 +24,8 @@ export type CommunityReportCase = ReportTarget & {
 };
 
 export const getCommunityState = () => api<CommunityState>('/auth/me/safety', { timeoutMs: 15_000 });
+
+export function isCommunityReviewError({ status, detailCode }: Pick<ApiError, 'status' | 'detailCode'>): boolean {
+  return status === 403 && (detailCode === 'community_terms_required'
+    || detailCode === 'guardian_permission_required' || detailCode === 'minimum_age_required');
+}

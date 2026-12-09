@@ -427,6 +427,7 @@ it('holds a stale manual-payment recommendation for review after an earlier expe
 
 it.each([
   [403, 'permission_lost', undefined],
+  [403, 'eligibility_changed', 'community_terms_required'],
   [400, 'invalid_write', undefined],
   [409, 'payment_recommendation_changed', 'payment_recommendation_changed'],
 ])('keeps a rejected manual payment unchanged after HTTP %i', async (status, code, detailCode) => {

@@ -151,7 +151,7 @@ def test_individual_recipient_returns_only_roster_identity_and_fresh_upi_fields(
     }
     fake_db.users.find.assert_called_once_with(
         {"id": {"$in": ["recipient-user"]}},
-        {"_id": 0, "id": 1, "upi_id": 1, "upi_updated_at": 1,
+        {"_id": 0, "id": 1, "upi_id": 1, "upi_updated_at": 1, "upi_id_shared": 1,
          "community_age_band": 1, "community_terms_version": 1, "guardian_consent": 1, "ugc_suspended_at": 1},
     )
     assert "private@gmail.com" not in response.text

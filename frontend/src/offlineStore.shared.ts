@@ -8,9 +8,10 @@ export type CachedIdentity = {
   is_super_admin?: boolean;
   email_verified?: boolean;
   credentials_set?: boolean;
-  community_age_band?: CommunityAgeBand;
-  community_terms_version?: string;
+  community_age_band?: CommunityAgeBand | null;
+  community_terms_version?: string | null;
   community_permissions?: CommunityPermissions;
+  community_review_required?: boolean;
 };
 
 export type CachedIdentityRecord = {
@@ -110,8 +111,10 @@ export function sanitizedIdentity(user: CachedIdentity): CachedIdentity {
     ...(user.community_terms_version ? {
       community_terms_version: user.community_terms_version,
       community_age_band: user.community_age_band,
-      community_permissions: user.community_permissions,
     } : {}),
+    ...(user.community_permissions ? { community_permissions: user.community_permissions } : {}),
+    ...(typeof user.community_review_required === 'boolean'
+      ? { community_review_required: user.community_review_required } : {}),
   };
 }
 

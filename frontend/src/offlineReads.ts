@@ -1,4 +1,5 @@
 import { ApiError, api, readExpenses } from './api';
+import { isCommunityReviewError } from './communitySafety';
 import { offlineStore } from './offlineStore';
 import type { Snapshot, TripReadBundle } from './offlineStore.shared';
 import { resolveUserTripBalance, type TripBalancePayload } from './tripBalance';
@@ -141,6 +142,7 @@ function authoritativeError(error: unknown): boolean {
 }
 
 function failureMessage(error: unknown): string {
+  if (isApiError(error) && isCommunityReviewError(error)) return 'Account setup is required to open this group.';
   if (isApiError(error) && error.status === 403) return 'You no longer have access to this group.';
   if (isApiError(error) && error.status === 404) return 'This group is no longer available.';
   if (isApiError(error) && error.status === 401) return 'Sign in again to open this group.';
@@ -258,12 +260,12 @@ export async function loadDashboardOverview<TTrip>(
   }));
   const balances: DashboardOverview<TTrip>['balances'] = {};
   const failures: unknown[] = [];
-  const inaccessibleTripIds: string[] = [];
+  const inaccessibleTrips = new Map<string, boolean>();
   results.forEach((result, index) => {
     if (result.status === 'rejected') {
       failures.push(result.reason);
       if (isApiError(result.reason) && (result.reason.status === 403 || result.reason.status === 404)) {
-        inaccessibleTripIds.push((trips[index] as { id: string }).id);
+        inaccessibleTrips.set((trips[index] as { id: string }).id, !isCommunityReviewError(result.reason));
       }
       return;
     }
@@ -277,7 +279,9 @@ export async function loadDashboardOverview<TTrip>(
     } catch (error) { failures.push(error); }
   });
   if (failures.length) {
-    for (const tripId of inaccessibleTripIds) await forgetTrip(accountId, tripId);
+    for (const [tripId, forget] of inaccessibleTrips) {
+      if (forget) await forgetTrip(accountId, tripId);
+    }
     const failed = failures.find(authoritativeError) ?? failures[0];
     if (authoritativeError(failed)) {
       if (isApiError(failed) && failed.status === 401) {
@@ -285,7 +289,7 @@ export async function loadDashboardOverview<TTrip>(
           error: failureMessage(failed), authoritativeError: true, ...failureDetails(failed) };
       }
       const visibleTrips = trips.filter((trip) =>
-        !inaccessibleTripIds.includes((trip as { id: string }).id));
+        !inaccessibleTrips.has((trip as { id: string }).id));
       return { data: { trips: visibleTrips, balances: null }, source: 'live',
         fetchedAt: list.fetchedAt, error: failureMessage(failed), cacheError: list.cacheError,
         ...failureDetails(failed) };
@@ -350,9 +354,11 @@ export async function loadTripReadBundle<TTrip, TExpense, TBalances, TSpend, TPa
   const failures = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
     .map((result) => result.reason);
   const accessFailure = failures.find((error) => isApiError(error) && error.status === 401)
-    ?? failures.find((error) => authoritativeError(error));
+    ?? failures.find((error) => isApiError(error) && authoritativeError(error) && !isCommunityReviewError(error))
+    ?? failures.find(authoritativeError);
   if (accessFailure) {
-    if (isApiError(accessFailure) && (accessFailure.status === 403 || accessFailure.status === 404)) {
+    if (isApiError(accessFailure) && !isCommunityReviewError(accessFailure)
+      && (accessFailure.status === 403 || accessFailure.status === 404)) {
       await forgetTrip(accountId, tripId);
     }
     return { data: null, source: 'unavailable', fetchedAt: null,

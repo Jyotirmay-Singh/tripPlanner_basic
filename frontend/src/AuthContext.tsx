@@ -33,9 +33,10 @@ export type User = {
   mobile_number?: string | null;
   mobile_country_code?: CountryCode | null;
   mobile_verified_at?: string | null;
-  community_age_band?: CommunityAgeBand;
-  community_terms_version?: string;
+  community_age_band?: CommunityAgeBand | null;
+  community_terms_version?: string | null;
   community_permissions?: CommunityPermissions;
+  community_review_required?: boolean;
 };
 
 const SAVED_EMAIL_KEY = 'last_login_email';

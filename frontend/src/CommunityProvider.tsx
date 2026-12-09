@@ -25,12 +25,15 @@ export function CommunityProvider({ children }: { children: React.ReactNode }) {
     if (!accountId) { setState(null); setLoading(false); setError(null); return; }
     if (sessionMode === 'offline') {
       const cached = profile.current;
+      const reviewRequired = cached?.community_review_required === true;
+      const accepted = cached?.community_terms_version === COMMUNITY_TERMS_VERSION;
       stateOwner.current = accountId;
-      setState(cached?.community_terms_version === COMMUNITY_TERMS_VERSION && cached.community_permissions ? {
-        terms_version: COMMUNITY_TERMS_VERSION, accepted: true, age_band: cached.community_age_band,
+      setState(cached?.community_permissions ? {
+        review_required: reviewRequired,
+        terms_version: COMMUNITY_TERMS_VERSION, accepted, age_band: cached.community_age_band,
         permissions: cached.community_permissions, suspended: false, blocks: [], children: [],
       } : null);
-      setError(cached?.community_permissions ? null : 'Connect once to review Community safety before using saved groups.');
+      setError(cached?.community_permissions ? null : 'Connect to refresh your safety settings.');
       setLoading(false);
       return;
     }
