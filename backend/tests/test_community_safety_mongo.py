@@ -25,6 +25,11 @@ from utils.security import create_token, hash_secret
 from config import SUPER_ADMIN_EMAIL
 
 
+@pytest.fixture(autouse=True)
+def legacy_review_mode(monkeypatch):
+    monkeypatch.setattr(safety, "COMMUNITY_REVIEW_REQUIRED", True)
+
+
 def adult(user_id, **fields):
     return {"id": user_id, "email": f"{user_id}@gmail.com", "name": user_id.title(),
             "community_age_band": "18_plus", "community_terms_version": safety.TERMS_VERSION,
@@ -123,6 +128,58 @@ def test_new_existing_underage_and_terms_renewal(monkeypatch):
             assert (await http.get("/api/auth/me/safety", headers=bearer("teen"))).status_code == 200
             await db.users.update_one({"id": "legacy"}, {"$set": {"community_terms_version": "old"}})
             assert (await http.get("/api/trips", headers=bearer("legacy"))).status_code == 403
+    asyncio.run(exercise())
+
+
+def test_join_and_share_contacts_without_review(monkeypatch):
+    monkeypatch.setattr(safety, "COMMUNITY_REVIEW_REQUIRED", False)
+
+    async def exercise():
+        async with isolated(monkeypatch) as (db, http, _):
+            headers = bearer("legacy")
+            await db.trips.update_one({"id": "group"}, {"$set": {"code": "GROUP1", "currency": "INR"}})
+            await db.users.update_one({"id": "legacy"}, {"$set": {
+                "community_age_band": "under_13", "community_terms_version": "old",
+                "mobile_number": "+919876543210", "mobile_country_code": "IN", "upi_id": "legacy@bank",
+            }})
+
+            status = (await http.get("/api/auth/me/safety", headers=headers)).json()
+            assert status["review_required"] is False
+            assert status["permissions"]["account"] is True
+            assert status["accepted"] is False
+            assert (await http.get("/api/trips", headers=headers)).status_code == 200
+            assert (await http.get("/api/trips/group", headers=headers)).status_code == 403
+            wrong = await http.post("/api/trips/join/preview", headers=headers, json={"code": "ABSENT"})
+            assert wrong.status_code == 404
+            preview = await http.post("/api/trips/join/preview", headers=headers, json={"code": "GROUP1"})
+            assert preview.status_code == 200, preview.text
+            joined = await http.post("/api/trips/join", headers=headers, json={"code": "GROUP1", "mode": "individual"})
+            assert joined.status_code == 200, joined.text
+
+            sent = await http.post("/api/trips/group/chat/messages", headers=headers,
+                                   json={"text": "A synthetic message", "client_message_id": str(uuid4())})
+            assert sent.status_code == 200, sent.text
+            assert (await terms(http, "legacy", "18_plus")).status_code == 410
+            assert (await db.users.find_one({"id": "legacy"}))["community_age_band"] == "under_13"
+
+            async def mobile_for_other_member():
+                response = await http.get("/api/trips/group", headers=bearer("alice"))
+                assert response.status_code == 200, response.text
+                return next(member["mobile_number"] for member in response.json()["members"]
+                            if member.get("user_id") == "legacy")
+
+            assert await mobile_for_other_member() is None
+            upi = await http.patch("/api/auth/me", headers=headers, json={"upi_id": "legacy@bank"})
+            assert upi.status_code == 200, upi.text
+            user = await db.users.find_one({"id": "legacy"})
+            assert await safety.contact_sharing_allowed(db, user, "upi_id")
+            assert await mobile_for_other_member() is None
+            mobile = await http.patch("/api/auth/me/mobile", headers=headers, json={
+                "mobile_number": "+919876543210", "mobile_country_code": "IN",
+            })
+            assert mobile.status_code == 200, mobile.text
+            assert await mobile_for_other_member() == "+919876543210"
+
     asyncio.run(exercise())
 
 

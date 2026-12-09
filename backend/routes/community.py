@@ -10,16 +10,17 @@ from models.community import (
     CommunityReport, GuardianCode, GuardianConsent, GuardianControls, GuardianRequest,
     GuardianVerification, ReportResolution, TermsAcceptance, AgeCorrection,
 )
+from services import community_safety
+from services.admin_audit import record_admin_action
 from services.community_safety import (
-    TERMS_VERSION, community_permissions, guardian_child_for_code,
-    guardian_code_hash, request_guardian,
+    CONTACT_SHARING_FIELDS, TERMS_VERSION, community_permissions,
+    guardian_child_for_code, guardian_code_hash, request_guardian,
+    require_community_access, require_community_review, terms_current,
 )
 from services.chat_realtime import chat_connections
 from utils.common import gen_id, now_utc
 from utils.deps import get_current_user, require_super_admin, _trip_or_404, _expense_or_404
 from utils.email_rules import assert_gmail, email_is_verified, normalize_email
-from services.community_safety import require_community_access, terms_current
-from services.admin_audit import record_admin_action
 
 
 router = APIRouter(tags=["community-safety"])
@@ -45,7 +46,7 @@ async def safety_settings(user=Depends(get_current_user)):
     children = await db.users.find(
         {"guardian_consent.guardian_user_id": user["id"]},
         {"_id": 0, "id": 1, "name": 1, "guardian_consent": 1},
-    ).to_list(None)
+    ).to_list(None) if state["review_required"] else []
     state["children"] = [{
         "id": child["id"], "name": child["name"],
         "status": child["guardian_consent"]["status"],
@@ -58,6 +59,7 @@ async def safety_settings(user=Depends(get_current_user)):
 
 @router.post("/auth/me/safety/terms")
 async def accept_terms(body: TermsAcceptance, user=Depends(get_current_user)):
+    require_community_review()
     if body.version != TERMS_VERSION:
         raise HTTPException(409, "The community terms changed. Refresh and review them again.")
     existing_age = user.get("community_age_band")
@@ -78,6 +80,7 @@ async def accept_terms(body: TermsAcceptance, user=Depends(get_current_user)):
 
 @router.post("/auth/me/safety/guardian-request")
 async def create_guardian_request(body: GuardianRequest, user=Depends(get_current_user)):
+    require_community_review()
     assert_gmail(str(body.email))
     code = await request_guardian(db, user, str(body.email))
     await chat_connections.revoke_user(user["id"], code=4403)
@@ -86,12 +89,14 @@ async def create_guardian_request(body: GuardianRequest, user=Depends(get_curren
 
 @router.post("/safety/guardian/preview")
 async def preview_guardian_request(body: GuardianCode, user=Depends(get_current_user)):
+    require_community_review()
     child = await guardian_child_for_code(db, user, body.code)
     return {"name": child["name"], "age_band": child["community_age_band"]}
 
 
 @router.post("/safety/guardian/consent")
 async def give_guardian_consent(body: GuardianConsent, user=Depends(get_current_user)):
+    require_community_review()
     child = await guardian_child_for_code(db, user, body.code)
     controls = body.model_dump(include={"chat_enabled", "receipts_enabled", "contacts_enabled"})
     existing = child["guardian_consent"]
@@ -119,19 +124,23 @@ async def give_guardian_consent(body: GuardianConsent, user=Depends(get_current_
 
 @router.patch("/safety/children/{child_id}")
 async def update_guardian_controls(child_id: str, body: GuardianControls, user=Depends(get_current_user)):
+    require_community_review()
     await require_community_access(db, user, "account")
     if user.get("community_age_band") != "18_plus" or not email_is_verified(user) \
             or user.get("ugc_suspended_at"):
         raise HTTPException(403, "A verified adult account with current terms is required.")
+    update = {"$set": {
+        **{f"guardian_consent.{key}": value for key, value in body.model_dump().items()},
+        "guardian_consent.updated_at": now_utc(),
+    }}
+    if not body.contacts_enabled:
+        update["$unset"] = CONTACT_SHARING_FIELDS
     result = await db.users.update_one(
         {"id": child_id, "guardian_consent.guardian_user_id": user["id"],
          "guardian_consent.guardian_email": normalize_email(user.get("email")),
          "guardian_consent.status": {"$in": ["pending_verification", "approved"]},
          "guardian_consent.terms_version": TERMS_VERSION},
-        {"$set": {
-            **{f"guardian_consent.{key}": value for key, value in body.model_dump().items()},
-            "guardian_consent.updated_at": now_utc(),
-        }},
+        update,
     )
     if not result.matched_count:
         raise HTTPException(404, "Guardian relationship not found")
@@ -141,13 +150,14 @@ async def update_guardian_controls(child_id: str, body: GuardianControls, user=D
 
 @router.delete("/safety/children/{child_id}/consent")
 async def withdraw_guardian_consent(child_id: str, user=Depends(get_current_user)):
+    require_community_review()
     # Withdrawal remains available even when the guardian must renew their own terms.
     result = await db.users.update_one(
         {"id": child_id, "guardian_consent.guardian_user_id": user["id"]},
         {"$set": {"guardian_consent.status": "revoked", "guardian_consent.updated_at": now_utc(),
                   "guardian_consent.chat_enabled": False, "guardian_consent.receipts_enabled": False,
                   "guardian_consent.contacts_enabled": False},
-         "$unset": {"guardian_consent.token_hash": ""}},
+         "$unset": {"guardian_consent.token_hash": "", **CONTACT_SHARING_FIELDS}},
     )
     if not result.matched_count:
         raise HTTPException(404, "Guardian relationship not found")
@@ -157,6 +167,8 @@ async def withdraw_guardian_consent(child_id: str, user=Depends(get_current_user
 
 @router.get("/admin/safety/guardians")
 async def pending_guardians(user=Depends(require_super_admin)):
+    if not community_safety.COMMUNITY_REVIEW_REQUIRED:
+        return {"items": []}
     rows = await db.users.find(
         {"guardian_consent.status": "pending_verification"},
         {"_id": 0, "id": 1, "name": 1, "guardian_consent.guardian_user_id": 1,
@@ -167,6 +179,7 @@ async def pending_guardians(user=Depends(require_super_admin)):
 
 @router.post("/admin/safety/age-corrections/{target_id}")
 async def correct_age_group(target_id: str, body: AgeCorrection, user=Depends(require_super_admin)):
+    require_community_review()
     target = await db.users.find_one({"id": target_id})
     if not target:
         raise HTTPException(404, "Account not found")
@@ -175,7 +188,8 @@ async def correct_age_group(target_id: str, body: AgeCorrection, user=Depends(re
             "reviewed_by": user["id"], "reviewed_at": now_utc(),
             "verification_reference": body.verification_reference,
         }},
-        "$unset": {"guardian_consent": "", "community_terms_version": "", "community_terms_accepted_at": ""},
+        "$unset": {"guardian_consent": "", "community_terms_version": "", "community_terms_accepted_at": "",
+                   **CONTACT_SHARING_FIELDS},
     })
     await chat_connections.revoke_user(target_id, code=4403)
     await record_admin_action(user, "safety.age_corrected", resource_type="user", resource_id=target_id,
@@ -185,6 +199,7 @@ async def correct_age_group(target_id: str, body: AgeCorrection, user=Depends(re
 
 @router.post("/admin/safety/guardians/{child_id}/verify")
 async def verify_guardian(child_id: str, body: GuardianVerification, user=Depends(require_super_admin)):
+    require_community_review()
     child = await db.users.find_one({"id": child_id, "guardian_consent.status": "pending_verification"})
     if not child:
         raise HTTPException(404, "Pending guardian review not found")

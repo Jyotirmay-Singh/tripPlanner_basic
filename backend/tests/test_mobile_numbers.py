@@ -91,7 +91,7 @@ def test_mobile_patch_normalizes_and_delegates(monkeypatch):
     finally:
         app.dependency_overrides.pop(get_current_user, None)
     assert response.status_code == 200, response.text
-    update.assert_awaited_once_with(CURRENT_USER, "+919876543210", "IN")
+    update.assert_awaited_once_with(CURRENT_USER, "+919876543210", "IN", share=True)
     assert response.json()["mobile_verified_at"] is None
 
 
@@ -117,7 +117,7 @@ def test_mobile_patch_allows_explicit_removal(monkeypatch):
     finally:
         app.dependency_overrides.pop(get_current_user, None)
     assert response.status_code == 200
-    update.assert_awaited_once_with(current, None, None)
+    update.assert_awaited_once_with(current, None, None, share=False)
 
 
 def test_mobile_patch_rejects_expanded_payload_before_write(monkeypatch):

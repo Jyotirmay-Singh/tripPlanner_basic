@@ -10,6 +10,7 @@ from models.auth import (
     VerifyEmailIn, RequestPasswordResetIn, ResetPasswordIn, SetCredentialsIn, ChangePasswordIn,
     UpiProfileUpdate, MobileProfileUpdate,
 )
+from services import community_safety
 from services.mobile_claims import update_account_mobile
 from utils.common import gen_id, now_utc
 from utils.email_rules import assert_gmail, normalize_email, email_is_verified
@@ -63,6 +64,8 @@ def _self_profile_payload(user: dict) -> dict:
     payload.pop("email_security_migration", None)
     payload.pop("guardian_consent", None)
     payload.pop("age_correction", None)
+    payload.pop("mobile_number_shared", None)
+    payload.pop("upi_id_shared", None)
     payload["is_super_admin"] = is_super_admin(user)
     payload["upi_id"] = user.get("upi_id")
     payload["upi_updated_at"] = user.get("upi_updated_at")
@@ -74,10 +77,10 @@ def _self_profile_payload(user: dict) -> dict:
 
 async def _community_profile_payload(user: dict, *, expanded: bool = False) -> dict:
     """Every identity replacement must carry its server-confirmed offline eligibility."""
-    from services.community_safety import community_permissions
-    state = await community_permissions(db, user)
+    state = await community_safety.community_permissions(db, user)
     payload = _self_profile_payload(user) if expanded else _user_payload(user)
     payload["community_age_band"] = state["age_band"]
+    payload["community_review_required"] = state["review_required"]
     payload["community_terms_version"] = user.get("community_terms_version")
     payload["community_permissions"] = state["permissions"]
     return payload
@@ -152,10 +155,12 @@ async def me(user=Depends(get_current_user)):
 async def update_me(body: UpiProfileUpdate, user=Depends(get_current_user)):
     """Replace or remove only the authenticated account's UPI payment address."""
     current_upi_id = user.get("upi_id")
+    share = body.upi_id is not None and not community_safety.COMMUNITY_REVIEW_REQUIRED
     if body.upi_id is not None:
-        from services.community_safety import require_community_access
-        await require_community_access(db, user, "contacts")
-    if body.upi_id == current_upi_id:
+        await community_safety.require_community_access(db, user, "contacts")
+    if body.upi_id == current_upi_id and (
+        not share or await community_safety.contact_sharing_allowed(db, user, "upi_id")
+    ):
         return await _community_profile_payload(user, expanded=True)
 
     if body.upi_id is None:
@@ -165,6 +170,10 @@ async def update_me(body: UpiProfileUpdate, user=Depends(get_current_user)):
             "upi_id": body.upi_id,
             "upi_updated_at": now_utc().isoformat(),
         }, "$inc": {"recipient_account_revision": 1}}
+    if share:
+        update["$set"]["upi_id_shared"] = True
+    else:
+        update.setdefault("$unset", {})["upi_id_shared"] = ""
 
     from services.settlement_write_guard import activated
     linked = await db.trips.find({"user_ids": user["id"]}, {"_id": 0}).to_list(None)
@@ -198,10 +207,10 @@ async def update_me(body: UpiProfileUpdate, user=Depends(get_current_user)):
 async def update_mobile(body: MobileProfileUpdate, user=Depends(get_current_user)):
     """Replace or remove the authenticated account's international mobile number."""
     if body.mobile_number is not None:
-        from services.community_safety import require_community_access
-        await require_community_access(db, user, "contacts")
+        await community_safety.require_community_access(db, user, "contacts")
     updated = await update_account_mobile(
         user, body.mobile_number, body.mobile_country_code,
+        share=body.mobile_number is not None and not community_safety.COMMUNITY_REVIEW_REQUIRED,
     )
     return await _community_profile_payload(updated, expanded=True)
 

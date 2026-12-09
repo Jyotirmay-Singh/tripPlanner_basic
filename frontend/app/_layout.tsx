@@ -44,18 +44,16 @@ function Inner() {
   // (user === undefined) so the index splash shows.
   useEffect(() => {
     const publicRoute = isPublicAuthRoute(firstSegment, secondSegment);
-    if (user && user.credentials_set !== false && !publicRoute) {
+    if (user && user.credentials_set !== false && !publicRoute
+      && community.state?.permissions.account === false && community.state.review_required !== false) {
       if (['community-settings', 'delete-account', 'moderation'].includes(firstSegment || '')) return;
-      if (community.loading) return;
-      if (!community.state?.permissions.account) {
-        navResetTo(router, '/community-settings');
-        return;
-      }
+      navResetTo(router, '/community-settings');
+      return;
     }
     const target = authRedirectTarget(
       user,
       firstSegment === '(auth)',
-      isPublicAuthRoute(firstSegment, secondSegment),
+      publicRoute,
       firstSegment === 'set-credentials',
       pendingInvitePath,
       upiOnboardingPending,
@@ -68,7 +66,7 @@ function Inner() {
   }, [
     user, firstSegment, secondSegment, router, pendingInvitePath,
     mode, mobileOnboardingPending, upiOnboardingPending,
-    community.loading, community.state,
+    community.state,
   ]);
 
   const headerRight = user ? () => <ProfileAvatarButton /> : undefined;

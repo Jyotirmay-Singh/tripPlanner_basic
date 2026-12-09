@@ -29,6 +29,11 @@ GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
 # trip membership/ownership checks for professional application maintenance.
 SUPER_ADMIN_EMAIL = "jyotirmaysingh03@gmail.com"
 
+# Set to true to restore the legacy age, guardian, and Terms review during rollback.
+COMMUNITY_REVIEW_REQUIRED = os.environ.get("COMMUNITY_REVIEW_REQUIRED", "false").strip().lower() in (
+    "true", "1", "yes", "on",
+)
+
 # Secure trip-invite links are rollout-gated independently from the legacy six-character code.
 # The public URL is deliberately configurable so links can move to a branded domain without a
 # backend code change; both hosts remain supported by the Android binary during migration.

@@ -1,12 +1,13 @@
-"""Terms, teen permissions and user blocking shared by every content transport."""
+"""Community permissions, moderation, and compatibility with legacy review clients."""
 
 import hashlib
 import secrets
 from datetime import timedelta
+from typing import Literal
 
 from fastapi import HTTPException
 
-from config import APP_URL
+from config import APP_URL, COMMUNITY_REVIEW_REQUIRED
 from utils.common import now_utc
 from utils.email_rules import email_is_verified, normalize_email
 
@@ -20,13 +21,14 @@ SAFETY_PROFILE_FIELDS = {
     "community_age_band": 1, "community_terms_version": 1,
     "guardian_consent": 1, "ugc_suspended_at": 1,
 }
+CONTACT_SHARING_FIELDS = {"mobile_number_shared": "", "upi_id_shared": ""}
 
 
 def terms_current(user: dict) -> bool:
     return user.get("community_terms_version") == TERMS_VERSION
 
 
-async def community_permissions(database, user: dict) -> dict:
+async def _review_permissions(database, user: dict) -> dict:
     accepted = terms_current(user)
     age = user.get("community_age_band")
     eligible = accepted and age in ("13_17", "18_plus")
@@ -50,6 +52,7 @@ async def community_permissions(database, user: dict) -> dict:
     }
     permissions["account"] = bool(eligible and (age == "18_plus" or guardian_valid))
     return {
+        "review_required": True,
         "terms_version": TERMS_VERSION,
         "accepted": accepted,
         "age_band": age,
@@ -63,17 +66,60 @@ async def community_permissions(database, user: dict) -> dict:
     }
 
 
+async def community_permissions(database, user: dict) -> dict:
+    if COMMUNITY_REVIEW_REQUIRED:
+        return await _review_permissions(database, user)
+
+    suspended = bool(user.get("ugc_suspended_at"))
+    return {
+        "review_required": False,
+        "terms_version": TERMS_VERSION,
+        "accepted": terms_current(user),
+        "age_band": None,
+        "suspended": suspended,
+        "guardian_status": None,
+        "guardian_email": None,
+        "permissions": {"account": True, "chat": not suspended, "receipts": not suspended,
+                        "contacts": not suspended},
+    }
+
+
+async def contact_sharing_allowed(
+    database, user: dict, field: Literal["mobile_number", "upi_id"],
+) -> bool:
+    """Honor an explicit save or the existing visibility of a legacy contact value."""
+    if user.get("ugc_suspended_at"):
+        return False
+    if not COMMUNITY_REVIEW_REQUIRED and user.get(f"{field}_shared") is True:
+        return True
+    return (await _review_permissions(database, user))["permissions"]["contacts"]
+
+
+def require_community_review() -> None:
+    if not COMMUNITY_REVIEW_REQUIRED:
+        raise HTTPException(410, {
+            "code": "community_review_retired", "message": "This setup is no longer required.",
+        })
+
+
 async def require_community_access(database, user: dict, feature: str) -> None:
-    # Internal callers can carry only an authenticated ID. Resolve their current policy
-    # instead of treating omitted fields as a consent decision.
-    if user.get("id") and ("community_age_band" not in user or "community_terms_version" not in user):
+    if not user.get("id"):
+        raise HTTPException(401, "User not found")
+    if feature == "account" and not COMMUNITY_REVIEW_REQUIRED:
+        return
+    # Some internal callers carry only an authenticated ID.
+    missing_review = "community_age_band" not in user or "community_terms_version" not in user
+    if not user.get("email") or (COMMUNITY_REVIEW_REQUIRED and missing_review):
         current = await database.users.find_one({"id": user["id"]})
-        if current:
-            user = current
+        if not current:
+            raise HTTPException(401, "User not found")
+        user = current
     state = await community_permissions(database, user)
     if state["permissions"][feature]:
         return
-    if not state["accepted"] or not state["age_band"]:
+    if not state["review_required"]:
+        code, message = "community_suspended", "Community access is suspended. Contact support to appeal."
+    elif not state["accepted"] or not state["age_band"]:
         code, message = "community_terms_required", "Review Community safety and accept the current terms."
     elif state["age_band"] == "under_13":
         code, message = "minimum_age_required", "Splitora is available to people aged 13 and over."
@@ -133,7 +179,7 @@ async def request_guardian(database, user: dict, email: str) -> str:
         {"id": user["id"], "$or": [
             {"guardian_consent.requested_at": {"$lte": now_utc() - timedelta(minutes=1)}},
             {"guardian_consent.requested_at": {"$exists": False}},
-        ]}, {"$set": {"guardian_consent": consent}},
+        ]}, {"$set": {"guardian_consent": consent}, "$unset": CONTACT_SHARING_FIELDS},
     )
     if not result.matched_count:
         raise HTTPException(429, "Wait a minute before creating another guardian code.",
@@ -174,7 +220,8 @@ async def cleanup_community_account(database, user_id: str, *, session=None) -> 
         relationships.append({"guardian_consent.guardian_email": normalize_email(user["email"])})
     await database.users.update_many(
         {"$or": relationships},
-        {"$unset": {"guardian_consent": ""}}, **options,
+        {"$unset": {"guardian_consent": "", **(CONTACT_SHARING_FIELDS if COMMUNITY_REVIEW_REQUIRED else {})}},
+        **options,
     )
     # Moderation decisions retain their bounded case evidence, with account references scrubbed.
     await database.community_reports.update_many(

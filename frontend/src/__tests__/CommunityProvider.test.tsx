@@ -4,13 +4,29 @@ import { CommunityProvider, useCommunity } from '../CommunityProvider';
 import { ApiError } from '../api';
 
 let mockUser: any;
+let mockSessionMode: 'online' | 'offline';
 const mockGetState = jest.fn();
 const mockRefreshProfile = jest.fn().mockResolvedValue(undefined);
 jest.mock('@react-native-async-storage/async-storage', () => jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'));
-jest.mock('../AuthContext', () => ({ useAuth: () => ({ user: mockUser, sessionMode: 'online', refreshUserProfile: mockRefreshProfile }) }));
+jest.mock('../AuthContext', () => ({ useAuth: () => ({ user: mockUser, sessionMode: mockSessionMode, refreshUserProfile: mockRefreshProfile }) }));
 jest.mock('../communitySafety', () => ({
   COMMUNITY_TERMS_VERSION: '2026-11-13', getCommunityState: () => mockGetState(),
 }));
+
+beforeEach(() => { mockSessionMode = 'online'; mockGetState.mockReset(); });
+
+it.each([false, undefined])('restores offline permission data without a Terms record or review (%s)', async (reviewRequired) => {
+  mockSessionMode = 'offline';
+  mockUser = { id: 'saved', community_review_required: reviewRequired,
+    community_permissions: { account: true, chat: true, receipts: true, contacts: true } };
+  let current: ReturnType<typeof useCommunity>;
+  function Probe() { current = useCommunity(); return null; }
+  let view: ReturnType<typeof TestRenderer.create>;
+  await act(async () => { view = TestRenderer.create(<CommunityProvider><Probe /></CommunityProvider>); });
+  expect(current!.state).toMatchObject({ review_required: false, accepted: false, permissions: { account: true } });
+  expect(mockGetState).not.toHaveBeenCalled();
+  act(() => view!.unmount());
+});
 
 it('keeps a restored or switched account loading until its own policy result arrives', async () => {
   mockUser = undefined;

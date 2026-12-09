@@ -1,4 +1,5 @@
 import { ApiError, api, getToken } from './api';
+import { isCommunityReviewError } from './communitySafety';
 import { offlineWritesActive } from './offlineActivation';
 import { conversionQuoteFromItem, foreignExpenseInput, quoteMatchesExpense } from './offlineConversion';
 import { loadTripReadBundle } from './offlineReads';
@@ -55,7 +56,7 @@ function safeCode(error: ApiError): string {
   if (error.status === 428 && error.detailCode === 'conversion_confirmation_required') {
     return 'conversion_review_needed';
   }
-  if (error.status === 403) return 'permission_lost';
+  if (error.status === 403) return isCommunityReviewError(error) ? 'eligibility_changed' : 'permission_lost';
   if (error.status === 404) return 'trip_unavailable';
   if (error.status === 400 || error.status === 422) return 'invalid_write';
   if (error.status === 409) {

@@ -205,6 +205,19 @@ it('does not reopen a cached trip after a confirmed access denial', async () => 
   expect(store.removeTripReadData).toHaveBeenCalledWith('user-1', 'trip-1');
 });
 
+it('keeps the saved trip when a legacy community review blocks a read', async () => {
+  online();
+  await loadTripReadBundle('user-1', 'trip-1');
+  online({ '/trips/trip-1/balances': Object.assign(new Error('Review the current terms'), {
+    code: 'http', status: 403, detailCode: 'community_terms_required',
+  }) });
+
+  const result = await loadTripReadBundle('user-1', 'trip-1');
+  expect(result).toMatchObject({ data: null, source: 'unavailable', authoritativeError: true });
+  expect(store.removeTripReadData).not.toHaveBeenCalled();
+  expect(snapshots.has(key('user-1', 'trip-1'))).toBe(true);
+});
+
 it('never falls back to a saved dashboard after an authoritative 401', async () => {
   online();
   await loadDashboardOverview('user-1');

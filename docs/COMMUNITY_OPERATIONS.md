@@ -1,5 +1,11 @@
 # Splitora community and privacy operations
 
+The current source defaults to group access without the legacy account review. The age declaration,
+Terms acceptance, and guardian workflow below apply when `COMMUNITY_REVIEW_REQUIRED=true`. An initial
+deployment can retain that setting during verification and use it to roll back. The moderation,
+reporting, blocking, reconciliation, and deletion procedures apply in both modes. Previously hidden
+mobile and UPI details stay private until their account holder saves the individual value again.
+
 Draft operating procedure for the India, free, ad-free, ages-13+ launch. Product-owner
 acceptance and an India privacy review are launch gates. Implemented controls and test
 results do not establish statutory compliance. Deployment readiness depends on the owner,
