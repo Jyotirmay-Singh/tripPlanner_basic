@@ -140,22 +140,16 @@ describe('Android push notification registration', () => {
     expect(mockGetExpoPushToken).not.toHaveBeenCalled();
   });
 
-  it('shows the trip-aware privacy rationale once and remembers Not now without a system prompt', async () => {
+  it('shows the lock-screen notice once and remembers Not now without a system prompt', async () => {
     const firstSync = syncPushRegistrationIfEligible({ allowPermissionPrompt: true });
     await pressRationale('Not now');
 
     await expect(firstSync).resolves.toBe('undetermined');
     expect(mockAlert).toHaveBeenCalledWith(
       'Stay updated on your groups',
-      expect.stringContaining('group name and activity type'),
+      'Group alerts may appear on your lock screen.',
       expect.any(Array),
       { cancelable: false },
-    );
-    expect(mockAlert.mock.calls.at(-1)?.[1]).toContain(
-      'a chat sender; an expense creator and description or category; or payment parties, amount, and currency.',
-    );
-    expect(mockAlert.mock.calls.at(-1)?.[1]).toContain(
-      'Payment notes, UPI details, email addresses, receipts, message text, credentials, and rejection reasons are never included.',
     );
     expect(mockStorage.get('push_rationale_seen')).toBe('true');
     expect(mockStorage.get('push_rationale_accepted')).toBe('false');

@@ -278,30 +278,9 @@ export default function DeleteAccountScreen() {
           <View style={styles.flexCopy}>
             <T variant="h2">Delete account</T>
             <T muted>
-              Review each group before permanently removing your login and personal account data.
+              Account deletion is permanent. Shared group history may remain.
             </T>
           </View>
-        </View>
-
-        <View style={styles.twoColumnCards}>
-          <Card style={styles.summaryCard}>
-            <T variant="h4">Deleted permanently</T>
-            {impact.privacy.deleted.map((line) => (
-              <View key={line} style={styles.bulletRow}>
-                <Icon name="close" size={15} color={colors.danger} />
-                <T variant="caption" style={styles.flexCopy}>{line}</T>
-              </View>
-            ))}
-          </Card>
-          <Card style={styles.summaryCard}>
-            <T variant="h4">Kept as group history</T>
-            {impact.privacy.retained.map((line) => (
-              <View key={line} style={styles.bulletRow}>
-                <Icon name="check" size={15} color={colors.success} />
-                <T variant="caption" style={styles.flexCopy}>{line}</T>
-              </View>
-            ))}
-          </Card>
         </View>
 
         {impact.blockers.length ? (
@@ -425,7 +404,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   flexCopy: { flex: 1, minWidth: 0 },
-  twoColumnCards: { gap: SPACING.sm },
   summaryCard: { gap: SPACING.sm },
   bulletRow: { flexDirection: 'row', alignItems: 'flex-start', gap: SPACING.sm },
   sectionHeading: { gap: SPACING.xs, marginTop: SPACING.sm },

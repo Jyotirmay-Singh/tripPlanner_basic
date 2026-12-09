@@ -127,6 +127,16 @@ beforeEach(() => {
 });
 
 
+it('shows a brief warning about deletion and group history', async () => {
+  const { root } = await mount();
+  const copy = root.findAllByType('T' as any).map((row: any) => row.props.children);
+
+  expect(copy).toContain('Account deletion is permanent. Shared group history may remain.');
+  expect(copy).not.toContain('Deleted permanently');
+  expect(copy).not.toContain('Kept as group history');
+});
+
+
 it('keeps every trip by default and requires acknowledgement plus uppercase DELETE', async () => {
   const renderer = await mount();
   const review = () => renderer.root.findByProps({ testID: 'delete-account-review-final' });
