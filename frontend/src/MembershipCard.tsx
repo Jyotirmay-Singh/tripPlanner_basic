@@ -12,7 +12,7 @@ import {
   type DepartureBlocker,
   type TripDeletionImpact,
 } from './api';
-import { positionLabel, primaryResolution } from './departure';
+import { departureBlockerMessage, positionLabel, primaryResolution } from './departure';
 import { SPACING } from './theme';
 import { Button, Card, Icon, SkeletonBox, useToast } from './ui';
 
@@ -116,7 +116,15 @@ export default function MembershipCard({ tripId }: { tripId: string }) {
   const identity = impact.identity?.type === 'family_member'
     ? `${impact.identity.member_name} in ${impact.identity.family_name}`
     : impact.identity?.member_name ?? 'Identity needs review';
-  const resolution = primaryResolution(impact.blockers);
+  const canLeave = impact.leave_eligible || impact.dissolve_family_eligible;
+  const blocker = canLeave ? null : primaryResolution(impact.blockers.filter((item) => (
+    item.actions.includes('leave')
+    || (impact.requires_family_dissolution && item.actions.includes('dissolve_family'))
+  )));
+  const nextOwner = impact.ownership.transfer_required ? impact.ownership.successor?.name : undefined;
+  const historyWarning = choice === 'dissolve_family'
+    ? 'The family will be removed. Group history stays.'
+    : 'Group history stays.';
 
   return (
     <>
@@ -132,13 +140,15 @@ export default function MembershipCard({ tripId }: { tripId: string }) {
           />
         </View>
 
-        <View style={styles.positionRow}>
-          <T variant="caption" muted style={styles.flexCopy}>Your position</T>
-          <T style={styles.position} testID="membership-position">
-            {positionLabel(impact.position, impact.currency)}
-          </T>
-        </View>
-        {impact.family_position != null ? (
+        {Number(impact.position ?? 0) !== 0 ? (
+          <View style={styles.positionRow}>
+            <T variant="caption" muted style={styles.flexCopy}>Your position</T>
+            <T style={styles.position} testID="membership-position">
+              {positionLabel(impact.position, impact.currency)}
+            </T>
+          </View>
+        ) : null}
+        {Number(impact.family_position ?? 0) !== 0 ? (
           <View style={styles.positionRow}>
             <T variant="caption" muted style={styles.flexCopy}>Family total</T>
             <T style={styles.position} testID="membership-family-position">
@@ -147,29 +157,17 @@ export default function MembershipCard({ tripId }: { tripId: string }) {
           </View>
         ) : null}
 
-        {impact.ownership.transfer_required && !impact.reviewed_workflow_required ? (
-          <View style={styles.messageRow} testID="membership-ownership">
-            <Icon name={impact.ownership.successor ? 'shield-check' : 'alert'} size={16}
-              color={impact.ownership.successor ? colors.primary : colors.danger} />
-            <T variant="caption" style={styles.flexCopy}>
-              {impact.ownership.successor
-                ? `Ownership will transfer to ${impact.ownership.successor.name}.`
-                : 'No linked account can take ownership. Delete this group first.'}
+        {blocker ? (
+          <View style={styles.messageRow}>
+            <Icon name="info" size={16} color={colors.textMuted} />
+            <T variant="caption" muted style={styles.flexCopy}>
+              {departureBlockerMessage(blocker)}
             </T>
           </View>
         ) : null}
 
-        {impact.blockers
-          .filter((blocker) => blocker.actions.includes('leave'))
-          .map((blocker, index) => (
-            <View key={`${blocker.code}-${index}`} style={styles.messageRow}>
-              <Icon name="info" size={16} color={colors.textMuted} />
-              <T variant="caption" muted style={styles.flexCopy}>{blocker.message}</T>
-            </View>
-          ))}
-
         <View style={styles.actions}>
-          {impact.reviewed_workflow_required ? <Button label="Review membership and departure" variant="secondary"
+          {impact.reviewed_workflow_required ? <Button label="Review departure" variant="secondary"
             size="sm" onPress={reviewDeparture} testID="membership-reviewed-departure" /> : null}
           {impact.leave_eligible && !impact.reviewed_workflow_required ? (
             <Button
@@ -192,19 +190,15 @@ export default function MembershipCard({ tripId }: { tripId: string }) {
               testID="membership-dissolve-family"
             />
           ) : null}
-          {!impact.leave_eligible && !impact.dissolve_family_eligible && resolution ? (
-            <ResolutionButton blocker={resolution} tripId={tripId} />
-          ) : null}
+          {blocker ? <ResolutionButton blocker={blocker} tripId={tripId} /> : null}
         </View>
       </Card>
 
       <ConfirmModal
         visible={choice !== null}
         testID="membership-leave-confirm"
-        title={choice === 'dissolve_family' ? 'Dissolve this family and leave?' : 'Leave this group?'}
-        message={choice === 'dissolve_family'
-          ? 'The settled family will be removed from the roster. Financial history remains in group records.'
-          : 'Your settled identity will be removed. Financial history remains in group records.'}
+        title={choice === 'dissolve_family' ? 'Dissolve family and leave?' : 'Leave this group?'}
+        message={nextOwner ? `${historyWarning} ${nextOwner} becomes the owner.` : historyWarning}
         onRequestClose={() => !submitting && setChoice(null)}
         actions={[
           {
