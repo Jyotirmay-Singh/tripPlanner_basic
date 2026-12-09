@@ -91,15 +91,15 @@ beforeEach(() => {
 });
 
 
-it('shows identity and whole position, confirms departure, then returns to Trips', async () => {
+it('shows a short confirmation for a settled membership and returns to Trips', async () => {
   const renderer = await mount();
-  expect(renderer.root.findByProps({ testID: 'membership-position' }).props.children)
-    .toBe('INR 0');
+  expect(renderer.root.findAllByProps({ testID: 'membership-position' })).toHaveLength(0);
 
   act(() => renderer.root.findByProps({ testID: 'membership-leave' }).props.onPress());
   let modal = renderer.root.findByType('ConfirmModal' as any);
   expect(modal.props.visible).toBe(true);
   expect(modal.props.title).toBe('Leave this group?');
+  expect(modal.props.message).toBe('Group history stays.');
 
   await act(async () => {
     modal.props.actions.find((action: any) => (
@@ -126,7 +126,9 @@ it('offers explicit family dissolution for the sole linked person', async () => 
 
   act(() => renderer.root.findByProps({ testID: 'membership-dissolve-family' }).props.onPress());
   const modal = renderer.root.findByType('ConfirmModal' as any);
-  expect(modal.props.title).toBe('Dissolve this family and leave?');
+  expect(modal.props.title).toBe('Dissolve family and leave?');
+  expect(modal.props.message).toBe('The family will be removed. Group history stays.');
+  expect(renderer.root.findAllByProps({ testID: 'membership-family-position' })).toHaveLength(0);
   await act(async () => {
     modal.props.actions[1].onPress();
     await Promise.resolve();
@@ -137,16 +139,38 @@ it('offers explicit family dissolution for the sole linked person', async () => 
 });
 
 
-it('routes an active-payment blocker to resolution instead of showing leave', async () => {
+it('shows the ownership transfer when confirming departure', async () => {
   const renderer = await mount(impact({
-    settled: false, leave_eligible: false, available_actions: ['keep'],
-    active_payment_blocker: true,
-    blockers: [{
-      code: 'active_payment_attempt', message: 'Resolve payment first.',
-      resolution: 'resolve_payment', actions: ['leave', 'dissolve_family'],
-    }],
+    ownership: {
+      is_owner: true, transfer_required: true,
+      successor: { user_id: 'user-2', name: 'Bea' }, requires_trip_deletion: false,
+    },
   }));
 
+  act(() => renderer.root.findByProps({ testID: 'membership-leave' }).props.onPress());
+  const modal = renderer.root.findByType('ConfirmModal' as any);
+  expect(modal.props.message).toBe('Group history stays. Bea becomes the owner.');
+});
+
+
+it('shows the pending payment and its resolution when multiple blockers apply', async () => {
+  const renderer = await mount(impact({
+    position: '-23', settled: false, leave_eligible: false, available_actions: ['keep'],
+    active_payment_blocker: true,
+    blockers: [
+      { code: 'membership_unsettled', message: 'This membership must be settled exactly before it can leave.',
+        resolution: 'settle_up', actions: ['leave', 'dissolve_family'] },
+      { code: 'active_payment_attempt', message: 'Resolve the active UPI payment before changing this membership.',
+        resolution: 'resolve_payment', actions: ['leave', 'dissolve_family'] },
+    ],
+  }));
+
+  const copy = renderer.root.findAllByType('T' as any).map((row: any) => row.props.children);
+  expect(copy).toContain('A UPI payment is pending.');
+  expect(copy).not.toContain('Settle the balance before leaving.');
+  expect(copy).not.toContain('Resolve the active UPI payment before changing this membership.');
+  expect(renderer.root.findByProps({ testID: 'membership-position' }).props.children)
+    .toBe('INR -23');
   expect(renderer.root.findAllByProps({ testID: 'membership-leave' })).toHaveLength(0);
   act(() => renderer.root.findByProps({ testID: 'membership-resolve_payment' }).props.onPress());
   expect(mockPush).toHaveBeenCalledWith('/trip/trip-1/settle-up');
@@ -163,9 +187,8 @@ it('shows reconciliation guidance without a settle-up action for a fractional re
     }],
   }));
 
-  expect(renderer.root.findByProps({ testID: 'membership-family-position' }).props.children)
-    .toBe('INR 0');
+  expect(renderer.root.findAllByProps({ testID: 'membership-family-position' })).toHaveLength(0);
   expect(renderer.root.findAllByProps({ testID: 'membership-settle_up' })).toHaveLength(0);
   expect(renderer.root.findAllByType('T' as any).some((row: any) =>
-    row.props.children === 'Ask a trip admin to reconcile the ledger before leaving.')).toBe(true);
+    row.props.children === 'Ask a group admin to review the balance.')).toBe(true);
 });

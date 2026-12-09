@@ -17,6 +17,7 @@ import {
 } from '../src/api';
 import { AUTH_LOGIN_HREF, navResetTo } from '../src/authNav';
 import {
+  departureBlockerMessage,
   positionLabel,
   primaryResolution,
   selectedTripsRequireAcknowledgement,
@@ -81,6 +82,9 @@ function TripReviewCard({
   const identityLabel = trip.identity?.type === 'family_member'
     ? `${trip.identity.member_name} in ${trip.identity.family_name}`
     : trip.identity?.member_name ?? 'Identity needs review';
+  const showPosition = Number(trip.position ?? 0) !== 0;
+  const showFamilyTotal = Number(trip.family_position ?? 0) !== 0;
+  const nextOwner = trip.ownership.transfer_required ? trip.ownership.successor?.name : undefined;
 
   return (
     <Card testID={`deletion-trip-${trip.trip_id}`} style={styles.tripCard}>
@@ -96,22 +100,26 @@ function TripReviewCard({
         />
       </View>
 
-      <View style={[styles.positionRow, { borderColor: colors.border }]}>
-        <View style={styles.flexCopy}>
-          <T variant="caption" muted>Your position</T>
-          <T variant="money" testID={`deletion-trip-${trip.trip_id}-position`}>
-            {positionLabel(trip.position, trip.currency)}
-          </T>
+      {showPosition || showFamilyTotal ? (
+        <View style={[styles.positionRow, { borderColor: colors.border }]}>
+          {showPosition ? (
+            <View style={styles.flexCopy}>
+              <T variant="caption" muted>Your position</T>
+              <T variant="money" testID={`deletion-trip-${trip.trip_id}-position`}>
+                {positionLabel(trip.position, trip.currency)}
+              </T>
+            </View>
+          ) : null}
+          {showFamilyTotal ? (
+            <View style={showPosition ? [styles.familyTotal, { borderColor: colors.border }] : styles.flexCopy}>
+              <T variant="caption" muted>Family total</T>
+              <T variant="h4" testID={`deletion-trip-${trip.trip_id}-family-position`}>
+                {positionLabel(trip.family_position, trip.currency)}
+              </T>
+            </View>
+          ) : null}
         </View>
-        {trip.family_position != null ? (
-          <View style={[styles.familyTotal, { borderColor: colors.border }]}>
-            <T variant="caption" muted>Family total</T>
-            <T variant="h4" testID={`deletion-trip-${trip.trip_id}-family-position`}>
-              {positionLabel(trip.family_position, trip.currency)}
-            </T>
-          </View>
-        ) : null}
-      </View>
+      ) : null}
 
       {trip.unsettled_family_members.length ? (
         <View testID={`deletion-trip-${trip.trip_id}-family-rows`} style={styles.detailStack}>
@@ -127,20 +135,14 @@ function TripReviewCard({
         </View>
       ) : null}
 
-      {trip.ownership.transfer_required ? (
+      {nextOwner ? (
         <View style={styles.inlineMessage} testID={`deletion-trip-${trip.trip_id}-ownership`}>
-          <Icon name={trip.ownership.successor ? 'shield-check' : 'alert'} size={17}
-            color={trip.ownership.successor ? colors.primary : colors.danger} />
-          <T variant="caption" style={styles.flexCopy}>
-            {trip.ownership.successor
-              ? `Ownership will transfer to ${trip.ownership.successor.name}.`
-              : 'No linked account can take ownership. Delete this group first.'}
-          </T>
+          <Icon name="shield-check" size={17} color={colors.primary} />
+          <T variant="caption" style={styles.flexCopy}>{nextOwner} becomes the owner.</T>
         </View>
       ) : null}
 
-      <View>
-        <T variant="caption" muted style={styles.fieldLabel}>When this account is deleted</T>
+      {segments.length > 1 ? (
         <SegmentedControl
           segments={segments}
           value={action}
@@ -148,14 +150,14 @@ function TripReviewCard({
           layout="adaptive"
           testIDPrefix={`deletion-trip-${trip.trip_id}-action`}
         />
-      </View>
+      ) : null}
 
-      {actionBlockers.map((blocker) => (
-        <View key={`${blocker.code}-${blocker.actions.join('-')}`} style={styles.inlineMessage}>
+      {actionBlockers.length > 0 && resolution ? (
+        <View style={styles.inlineMessage}>
           <Icon name="alert" size={16} color={colors.warning} />
-          <T variant="caption" muted style={styles.flexCopy}>{blocker.message}</T>
+          <T variant="caption" muted style={styles.flexCopy}>{departureBlockerMessage(resolution)}</T>
         </View>
-      ))}
+      ) : null}
       {resolution ? <BlockerAction blocker={resolution} tripId={trip.trip_id} /> : null}
     </Card>
   );
@@ -170,6 +172,7 @@ export default function DeleteAccountScreen() {
   const [impact, setImpact] = useState<AccountDeletionImpact | null>(null);
   const [actions, setActions] = useState<Record<string, TripDeletionAction>>({});
   const [acknowledged, setAcknowledged] = useState(false);
+  const [showGroups, setShowGroups] = useState<boolean | null>(null);
   const [confirmation, setConfirmation] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -262,6 +265,10 @@ export default function DeleteAccountScreen() {
   }
 
   if (!impact) return null;
+  const blocker = primaryResolution(impact.blockers);
+  const groupsExpanded = showGroups ?? (
+    needsAcknowledgement || blocker !== null || impact.trips.some((trip) => trip.ownership.transfer_required)
+  );
 
   return (
     <>
@@ -271,49 +278,36 @@ export default function DeleteAccountScreen() {
         refreshing={refreshing}
         onRefresh={() => void load(true)}
       >
-        <View style={styles.intro}>
-          <View style={[styles.dangerIcon, { backgroundColor: colors.surfaceMuted }]}>
-            <Icon name="trash" size={24} color={colors.danger} />
-          </View>
-          <View style={styles.flexCopy}>
-            <T variant="h2">Delete account</T>
-            <T muted>
-              Account deletion is permanent. Shared group history may remain.
-            </T>
-          </View>
-        </View>
+        <T muted>Account deletion is permanent. Shared group history may remain.</T>
 
-        {impact.blockers.length ? (
+        {blocker ? (
           <Card variant="muted" testID="delete-account-blockers" style={styles.summaryCard}>
-            <T variant="h4">Resolve before deleting</T>
-            {impact.blockers.map((blocker, index) => (
-              <View key={`${blocker.code}-${index}`} style={styles.bulletRow}>
-                <Icon name="alert" size={16} color={colors.warning} />
-                <T variant="caption" style={styles.flexCopy}>{blocker.message}</T>
-              </View>
-            ))}
+            <T variant="h4">Resolve first</T>
+            <T variant="caption">{blocker.message}</T>
           </Card>
         ) : null}
 
-        <View style={styles.sectionHeading}>
-          <T variant="h3">Group review</T>
-          <T variant="caption" muted>Groups are preserved unless you choose an eligible departure.</T>
-        </View>
-        {impact.trips.length ? impact.trips.map((trip) => (
-          <TripReviewCard
-            key={trip.trip_id}
-            trip={trip}
-            action={actions[trip.trip_id] ?? 'keep'}
-            onAction={(action) => setActions((current) => ({
-              ...current, [trip.trip_id]: action,
-            }))}
-          />
-        )) : (
-          <Card testID="delete-account-no-trips">
-            <T variant="h4">No linked groups</T>
-            <T variant="caption" muted>Your account can be removed without changing group history.</T>
-          </Card>
-        )}
+        {impact.trips.length > 0 ? (
+          <>
+            <Button
+              label={groupsExpanded ? 'Hide groups' : `Review groups (${impact.trips.length})`}
+              variant="secondary"
+              onPress={() => setShowGroups(!groupsExpanded)}
+              testID="delete-account-toggle-groups"
+            />
+            {groupsExpanded ? impact.trips.map((trip) => (
+              <TripReviewCard
+                key={trip.trip_id}
+                trip={trip}
+                action={actions[trip.trip_id] ?? 'keep'}
+                onAction={(action) => setActions((current) => ({
+                  ...current,
+                  [trip.trip_id]: action,
+                }))}
+              />
+            )) : null}
+          </>
+        ) : null}
 
         {needsAcknowledgement ? (
           <Pressable
@@ -336,16 +330,13 @@ export default function DeleteAccountScreen() {
           >
             <Icon name={acknowledged ? 'checkbox-on' : 'checkbox-off'} size={23}
               color={acknowledged ? colors.primary : colors.warning} />
-            <T style={styles.flexCopy}>
-              I understand that positions in groups I keep may remain unsettled after my account is deleted.
-            </T>
+            <T style={styles.flexCopy}>Unsettled balances may remain in groups I keep.</T>
           </Pressable>
         ) : null}
 
         <Card style={styles.confirmCard}>
           <Input
             label="Type DELETE to continue"
-            helper="Use uppercase letters exactly as shown."
             value={confirmation}
             onChangeText={setConfirmation}
             autoCapitalize="characters"
@@ -354,7 +345,7 @@ export default function DeleteAccountScreen() {
             returnKeyType="done"
           />
           <Button
-            label="Review final deletion"
+            label="Continue"
             variant="destructive"
             icon="trash"
             fullWidth
@@ -369,19 +360,18 @@ export default function DeleteAccountScreen() {
       <ConfirmModal
         visible={finalVisible}
         testID="delete-account-final-modal"
-        title="Permanently delete this account?"
-        message="This cannot be undone. Retained group history will no longer be linked to this login."
+        title="Permanently delete account?"
         onRequestClose={() => !submitting && setFinalVisible(false)}
         actions={[
           {
-            label: 'Go back',
+            label: 'Cancel',
             variant: 'cancel',
             onPress: () => setFinalVisible(false),
             disabled: submitting,
             testID: 'delete-account-final-cancel',
           },
           {
-            label: 'Delete account permanently',
+            label: 'Delete account',
             variant: 'destructive',
             onPress: () => void submitDeletion(),
             disabled: submitting,
@@ -395,18 +385,8 @@ export default function DeleteAccountScreen() {
 
 
 const styles = StyleSheet.create({
-  intro: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md },
-  dangerIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: RADIUS.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   flexCopy: { flex: 1, minWidth: 0 },
   summaryCard: { gap: SPACING.sm },
-  bulletRow: { flexDirection: 'row', alignItems: 'flex-start', gap: SPACING.sm },
-  sectionHeading: { gap: SPACING.xs, marginTop: SPACING.sm },
   tripCard: { gap: SPACING.md },
   cardHeading: { flexDirection: 'row', alignItems: 'flex-start', gap: SPACING.md },
   positionRow: {
@@ -423,7 +403,6 @@ const styles = StyleSheet.create({
   compactRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
   numberText: { fontFamily: FONTS.number },
   inlineMessage: { flexDirection: 'row', alignItems: 'flex-start', gap: SPACING.sm },
-  fieldLabel: { marginBottom: SPACING.xs },
   acknowledgement: {
     minHeight: 56,
     flexDirection: 'row',

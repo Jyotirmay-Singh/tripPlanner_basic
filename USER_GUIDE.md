@@ -107,9 +107,9 @@ APK retains its own capabilities until updated. Final Play acceptance remains pe
   never requests your UPI PIN, bank password, or a QR upload.
 
 ### 1.6 Delete your account
-- Open **Profile → Delete account**. The review keeps every group by default and shows your signed
-  position separately in each group's own currency. Family cards also show the family total and any
-  family-member rows that are not settled.
+- Open **Profile → Delete account** for the brief deletion warning. **Review groups** shows your
+  group choices and any nonzero balances. The details open automatically when a balance,
+  ownership transfer, or blocker needs attention. Groups are kept by default.
 - For each group, choose **Keep**, or—only when eligible—**Leave** or **Dissolve family**. An active
   UPI payment must be resolved first. If you own a group, the review names the linked account that
   will become owner; when no successor exists, delete that group through its separate group-deletion
@@ -328,8 +328,8 @@ across standalone individuals, family entries, and joined app users.
   admin). None of this affects any balance — roles are about permissions, not money.
 
 ### 4.6 Leave a group yourself
-- Open the group's **Members** tab and use the quiet **Your membership** card. It shows the exact
-  identity linked to your account, settlement state, signed position, and any ownership transfer.
+- Open the group's **Members** tab and tap **Leave group** under **Your membership**. The card shows
+  nonzero balances and the next step if you cannot leave yet. The confirmation shows any ownership transfer.
 - A standalone member can leave only when their precise ledger position is exactly zero. A family
   member can leave only when the family total is exactly zero **and every family-member row is
   settled**. A value that merely rounds to zero is not enough, and an unresolved UPI payment blocks

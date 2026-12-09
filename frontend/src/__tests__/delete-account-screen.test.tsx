@@ -127,13 +127,33 @@ beforeEach(() => {
 });
 
 
-it('shows a brief warning about deletion and group history', async () => {
-  const { root } = await mount();
+it('shows one warning above the confirmation controls when no groups are linked', async () => {
+  const { root } = await mount({ ...IMPACT, trips: [] });
   const copy = root.findAllByType('T' as any).map((row: any) => row.props.children);
 
-  expect(copy).toContain('Account deletion is permanent. Shared group history may remain.');
-  expect(copy).not.toContain('Deleted permanently');
-  expect(copy).not.toContain('Kept as group history');
+  expect(copy).toEqual(['Account deletion is permanent. Shared group history may remain.']);
+  expect(root.findAllByProps({ testID: 'delete-account-toggle-groups' })).toHaveLength(0);
+  expect(root.findByProps({ testID: 'delete-account-confirmation' }).props.label).toBe('Type DELETE to continue');
+});
+
+
+it('starts with settled groups collapsed and remembers group choices', async () => {
+  const { root } = await mount({
+    ...IMPACT,
+    trips: [{ ...IMPACT.trips[1], ownership: IMPACT.trips[0].ownership }],
+  });
+  const toggle = () => root.findByProps({ testID: 'delete-account-toggle-groups' });
+  const choice = () => root.findByProps({ testIDPrefix: 'deletion-trip-family-action' });
+  expect(toggle().props.label).toBe('Review groups (1)');
+  expect(root.findAllByProps({ testID: 'deletion-trip-family' })).toHaveLength(0);
+
+  act(() => toggle().props.onPress());
+  expect(choice().props.value).toBe('keep');
+  expect(root.findAllByProps({ testID: 'deletion-trip-family-family-position' })).toHaveLength(0);
+  act(() => choice().props.onChange('leave'));
+  act(() => toggle().props.onPress());
+  act(() => toggle().props.onPress());
+  expect(choice().props.value).toBe('leave');
 });
 
 
@@ -143,6 +163,8 @@ it('keeps every trip by default and requires acknowledgement plus uppercase DELE
   expect(review().props.disabled).toBe(true);
   expect(renderer.root.findByProps({ testID: 'deletion-trip-unsettled-position' }).props.children)
     .toBe('INR -13');
+  expect(renderer.root.findAllByProps({ testIDPrefix: 'deletion-trip-unsettled-action' }))
+    .toHaveLength(0);
   expect(renderer.root.findByProps({ testID: 'deletion-trip-family-ownership' }))
     .toBeDefined();
 
@@ -163,6 +185,8 @@ it('keeps every trip by default and requires acknowledgement plus uppercase DELE
   act(() => review().props.onPress());
   const modal = renderer.root.findByType('ConfirmModal' as any);
   expect(modal.props.visible).toBe(true);
+  expect(modal.props.title).toBe('Permanently delete account?');
+  expect(modal.props.message).toBeUndefined();
 
   await act(async () => {
     modal.props.actions[1].onPress();
@@ -183,20 +207,24 @@ it('keeps every trip by default and requires acknowledgement plus uppercase DELE
 });
 
 
-it('keeps the destructive action disabled while the server reports a blocker', async () => {
+it('shows the next server blocker and keeps deletion disabled', async () => {
   const renderer = await mount({
     ...IMPACT,
     account_deletion_allowed: false,
-    blockers: [{
-      code: 'active_payment_attempt', message: 'Resolve payment first.',
-      resolution: 'resolve_payment', actions: ['delete_account'],
-    }],
+    blockers: [
+      { code: 'owner_trip_requires_deletion', message: 'Delete Goa first.',
+        resolution: 'delete_trip_first', actions: ['delete_account'] },
+      { code: 'active_payment_attempt', message: 'Resolve payment first.',
+        resolution: 'resolve_payment', actions: ['delete_account'] },
+    ],
   });
   act(() => renderer.root.findByProps({ testID: 'delete-account-confirmation' })
     .props.onChangeText('DELETE'));
   act(() => renderer.root.findByProps({ testID: 'delete-account-unsettled-ack' }).props.onPress());
 
-  expect(renderer.root.findByProps({ testID: 'delete-account-blockers' })).toBeDefined();
+  const blockers = renderer.root.findByProps({ testID: 'delete-account-blockers' });
+  expect(blockers.findAllByType('T' as any).map((row: any) => row.props.children))
+    .toEqual(['Resolve first', 'Resolve payment first.']);
   expect(renderer.root.findByProps({ testID: 'delete-account-review-final' }).props.disabled)
     .toBe(true);
 });
@@ -216,10 +244,10 @@ it('explains an unpayable residual on the trip review card without a settle acti
   };
   const renderer = await mount(value);
 
-  expect(renderer.root.findByProps({ testID: 'deletion-trip-unsettled-position' }).props.children)
-    .toBe('INR 0');
+  expect(renderer.root.findAllByProps({ testID: 'deletion-trip-unsettled-position' }))
+    .toHaveLength(0);
   expect(renderer.root.findAllByType('T' as any).some((row: any) =>
-    row.props.children === 'Ask a trip admin to reconcile the ledger before leaving.')).toBe(true);
+    row.props.children === 'Ask a group admin to review the balance.')).toBe(true);
   expect(renderer.root.findAllByProps({ testID: 'deletion-trip-unsettled-settle_up' }))
     .toHaveLength(0);
 });

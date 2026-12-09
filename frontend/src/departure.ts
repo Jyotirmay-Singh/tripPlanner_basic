@@ -9,6 +9,19 @@ export const TRIP_ACTION_LABELS: Record<TripDeletionAction, string> = {
   dissolve_family: 'Dissolve family',
 };
 
+const BLOCKER_MESSAGES = new Map([
+  ['membership_unsettled', 'Settle the balance before leaving.'],
+  ['ledger_reconciliation_required', 'Ask a group admin to review the balance.'],
+  ['active_payment_attempt', 'A UPI payment is pending.'],
+  ['owner_trip_requires_deletion', 'No one can take ownership.'],
+  ['ownership_transfer_required', 'Transfer ownership before leaving.'],
+  ['family_dissolution_rejected', 'Another member is still linked to this family.'],
+]);
+
+export function departureBlockerMessage(blocker: DepartureBlocker): string {
+  return BLOCKER_MESSAGES.get(blocker.code) ?? blocker.message;
+}
+
 export function selectedTripsRequireAcknowledgement(
   trips: TripDeletionImpact[],
   actions: Record<string, TripDeletionAction>,
