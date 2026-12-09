@@ -17,6 +17,8 @@ import { useAuth } from '../../../src/AuthContext';
 import { useTheme } from '../../../src/ThemeContext';
 import { SPACING, RADIUS, FONTS, CONTENT_MAX_WIDTH } from '../../../src/theme';
 import T from '../../../src/T';
+import ExpenseNoteField from '../../../src/ExpenseNoteField';
+import { EXPENSE_NOTE_LIMIT, expenseNoteLength, normalizeExpenseNote } from '../../../src/expenseNote';
 import SplitModeSelector, { SplitMode, splitPreviewLabel } from '../../../src/SplitModeSelector';
 import ExactSplitEditor from '../../../src/ExactSplitEditor';
 import { ExactRow, buildExactRows, reconcile, resolveEntityShares, rowsToCustomAmounts } from '../../../src/exactSplit';
@@ -66,6 +68,7 @@ export default function AddExpense() {
   // Net of every existing transaction's signed amount — drives the soft "refund > spend" warning only.
   const [tripNetSpend, setTripNetSpend] = useState(0);
   const [desc, setDesc] = useState('');
+  const [noteDraft, setNoteDraft] = useState('');
   const [cat, setCat] = useState<string>('Food');
   // Date is held in display form (dd/mm/yyyy) for the calendar picker; converted to the stored
   // DD-MM-YY format only at submit. Time is optional ('HH:MM' or '' = none), empty by default.
@@ -113,7 +116,7 @@ export default function AddExpense() {
     if (newScope) {
       formScope.current = scope;
       setTrip(null);
-      setAmount(''); setDesc(''); setReceiptAsset(null);
+      setAmount(''); setDesc(''); setNoteDraft(''); setReceiptAsset(null);
       setPaidBy(null); setSplitSel([]); setExactRows([]);
       setReviewItem(null); setReviewError(null); draftRef.current = null;
     }
@@ -144,6 +147,7 @@ export default function AddExpense() {
             setExpenseCurrency(String(payload.currency ?? payload.original_currency ?? t.currency));
             setAmount(String(payload.amount ?? payload.original_amount ?? ''));
             setDesc(String(payload.description ?? ''));
+            setNoteDraft(typeof payload.note === 'string' ? payload.note : '');
             setCat(String(payload.category ?? 'Food'));
             setDateDisplay(ddmmyyToDDMMYYYY(String(payload.date ?? '')));
             setTime(String(payload.time ?? ''));
@@ -212,9 +216,12 @@ export default function AddExpense() {
     applyAsset(await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.4, allowsEditing: true }));
   };
 
+  const note = normalizeExpenseNote(noteDraft);
+  const noteTooLong = expenseNoteLength(note) > EXPENSE_NOTE_LIMIT;
+
   const submit = async (force = false, withoutReceipt = false) => {
     if (!isCategoryName(cat)) { toast.show('Choose an approved category before saving.', 'error'); return; }
-    if (savingRef.current) return;
+    if (savingRef.current || noteTooLong) return;
     if (offlineView && !localCapture) return toast.show('Connect to save this transaction.', 'error');
     if (!trip || !paidBy) return;
     const isForeign = expenseCurrency !== trip.currency;
@@ -306,6 +313,7 @@ export default function AddExpense() {
           family_participants: buildFamilyParticipants(trip.members, splitSel, splitMode, familyExcluded),
         };
       }
+      if (note !== null) body.note = note;
       if (localCapture) {
         const item = makeExpenseOutboxItem(user!.id, trip, body, draftRef.current || undefined);
         draftRef.current = item.clientMutationId;
@@ -470,6 +478,8 @@ export default function AddExpense() {
               autoCapitalize="sentences"
               returnKeyType="next"
             />
+            <ExpenseNoteField key={`${user?.id}:${id}:${reviewId ?? ''}`} testID="ae-note" value={noteDraft}
+              onChangeText={setNoteDraft} initiallyExpanded={!!reviewItem?.payload.note} />
 
             {/* Category */}
             <View>
@@ -648,7 +658,7 @@ export default function AddExpense() {
 
             <ReceiptViewer uri={receiptAsset?.uri ?? null} visible={viewerOpen} onClose={() => setViewerOpen(false)} />
 
-            <Button label={localCapture ? 'Save on device' : 'Save transaction'} icon="check" onPress={() => submit(false)} loading={saving} disabled={(offlineView && !localCapture) || (!!reviewId && !localCapture) || !!amountPrecisionIssue || currencyBlocked || conversionPending || (splitMode === 'EXACT' && !exactRec.isValid)} fullWidth size="lg" testID="ae-submit" style={{ marginTop: SPACING.sm }} />
+            <Button label={localCapture ? 'Save on device' : 'Save transaction'} icon="check" onPress={() => submit(false)} loading={saving} disabled={noteTooLong || (offlineView && !localCapture) || (!!reviewId && !localCapture) || !!amountPrecisionIssue || currencyBlocked || conversionPending || (splitMode === 'EXACT' && !exactRec.isValid)} fullWidth size="lg" testID="ae-submit" style={{ marginTop: SPACING.sm }} />
           </View>
       </FormScreen>
 

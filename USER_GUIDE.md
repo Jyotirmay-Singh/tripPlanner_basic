@@ -377,6 +377,9 @@ across standalone individuals, family entries, and joined app users.
      and offers **Retry**. A temporary refresh failure does not downgrade a capability the server
      already confirmed during the current app session.
 4. Write a short **description** (e.g. *Dinner at Leela*).
+   For extra detail, tap **Add a note** below the description and enter up to 149 characters.
+   Group members can read the note in Splitora, including on the **Expenses** tab. The note stays
+   in the app. On Android, a note saved offline appears in the pending transaction until it syncs.
 5. Tap the compact **Category** row to choose one of the **30 fixed categories**. **Food** is the default.
    Browse grouped icon tiles or search by a name or familiar term such as **taxi**, **hotel**, or **groceries**.
    Search shows full category names; tapping one selects it and closes the chooser. Closing without a selection keeps the current value and all other form fields. Larger text uses a wrapping list. Categories cannot be added or renamed.
@@ -410,11 +413,12 @@ does not include the expense amount, split, receipt, or any account contact deta
   scrollable results. **Done** hides the keyboard and restores the overview while keeping your
   search; the **×** button clears it. You can also scroll to dismiss the Android keyboard.
 - **Expenses** tab → tap any transaction → opens the **Edit Transaction** screen with the same form pre-filled.
+- If you can edit the transaction, update its note or clear the field and tap **Save changes** to remove it.
 - Converted transactions show the original amount with its currency code in Expenses and category,
   member, and spending-period details, for example **originally LKR 1,000**.
 
 - Converted transactions retain both the original and official-currency values. Editing only the
-  description, category, payer, receipt, or participants keeps the locked rate and converted amount.
+  description, note, category, payer, receipt, or participants keeps the locked rate and converted amount.
   Changing the original amount, currency, date, or rate mode requires a new approved preview. Use
   **Fetch a new reference rate** only when you intentionally want to reconvert; saved transactions
   are never silently revalued.

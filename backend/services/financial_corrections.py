@@ -164,7 +164,7 @@ def public(row):
 
 
 async def expense_candidate(trip, actor, expense, changes, members):
-    allowed = set(ExpenseUpdate.model_fields) - {"force", "receipt_id", "receipt_base64"}
+    allowed = set(ExpenseUpdate.model_fields) - {"force", "receipt_id", "receipt_base64", "note"}
     if set(changes) - allowed - {"paid_by_person_id"}:
         raise CoverageError("invalid_correction_fields")
     body = ExpenseUpdate(**{key: value for key, value in changes.items() if key != "paid_by_person_id"})
@@ -420,7 +420,8 @@ async def plan(trip, actor, ledger, body, operation_id, at, *, session=None):
         event["reverses_correction_id"] = reverse_id
     event["reversal_events"] = reversal_events(ledger, events, operation_id, actor["id"], body.reason, at)
     effects = preview_effects(ledger, event, revisions, new_expenses, new_members)
-    return {"event": event, "revisions": revisions, "expenses": new_expenses, "members": new_members,
+    expense_changes = [{key: value for key, value in row.items() if key != "note"} for row in new_expenses]
+    return {"event": event, "revisions": revisions, "expenses": expense_changes, "members": new_members,
             "effects": effects, "requires_admin": requires_admin, "required_person_ids": required_people,
             "basis_hash": basis(ledger), "source_snapshot_id": snapshot.snapshot_id}
 
@@ -513,7 +514,7 @@ async def apply(trip, actor, correction, session):
         fields = {key: value for key, value in expense.items() if not key.startswith("_") and key != "id"}
         fields["correction_id"] = correction["id"]
         # Current metadata/attachment pointers are never overwritten by an earlier financial preview.
-        for key in ("description", "category", "time", "receipt_id", "receipt_base64", "receipt_version_id"):
+        for key in ("description", "category", "time", "note", "receipt_id", "receipt_base64", "receipt_version_id"):
             fields.pop(key, None)
         await db.expenses.update_one({"id": expense["id"], "trip_id": trip["id"]},
             {"$set": fields, **({"$unset": {"deleted_at": ""}} if not expense.get("deleted_at") else {})}, session=session)

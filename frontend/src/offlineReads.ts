@@ -51,7 +51,7 @@ const memberFields = [
 ] as const;
 const expenseFields = [
   'id', 'amount', 'currency', 'original_amount', 'original_currency', 'category',
-  'description', 'date', 'time', 'created_at', 'paid_by_member_id', 'split_member_ids',
+  'description', 'note', 'date', 'time', 'created_at', 'paid_by_member_id', 'split_member_ids',
   'created_by', 'has_receipt', 'receipt_id', 'shares', 'split_mode',
 ] as const;
 const paymentFields = [

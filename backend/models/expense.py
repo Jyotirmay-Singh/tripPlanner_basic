@@ -1,14 +1,27 @@
 from decimal import Decimal
-from typing import Dict, List, Optional, Literal
+from typing import Annotated, Dict, List, Optional, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, field_validator, model_validator
+from pydantic import BaseModel, BeforeValidator, Field, StrictStr, field_validator, model_validator
 
 from utils.date_rules import normalize_time
 from utils.currency_rules import normalize_currency
 from models.exchange_rate import ConversionRequest, finite_decimal
 
 SplitMode = Literal["PER_CAPITA", "PER_FAMILY", "EXACT"]
+
+# Match the whitespace removed by the expense form's String.trim().
+_NOTE_WHITESPACE = (
+    "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005"
+    "\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+)
+
+
+def _normalize_note(value):
+    return (value.strip(_NOTE_WHITESPACE) or None) if isinstance(value, str) else value
+
+
+ExpenseNote = Annotated[Annotated[StrictStr, Field(max_length=149)] | None, BeforeValidator(_normalize_note)]
 
 
 class ExpenseRosterMember(BaseModel):
@@ -53,6 +66,7 @@ class ExpenseIn(BaseModel):
     conversion: Optional[ConversionRequest] = None
     category: str
     description: Optional[str] = ""
+    note: ExpenseNote = None
     date: str  # DD-MM-YY
     time: Optional[str] = None  # optional wall-clock "HH:MM" (24h); None = no time
     paid_by_member_id: str  # member id (individual or family) who paid
@@ -131,6 +145,7 @@ class ExpenseUpdate(BaseModel):
     expected_conversion_version: Optional[int] = None
     category: Optional[str] = None
     description: Optional[str] = None
+    note: ExpenseNote = None
     date: Optional[str] = None
     time: Optional[str] = None  # optional wall-clock "HH:MM" (24h); explicit null clears it
     paid_by_member_id: Optional[str] = None

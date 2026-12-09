@@ -80,6 +80,8 @@ async def payload(response):
 @pytest.mark.parametrize('kind,mime', [('xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'), ('pdf', 'application/pdf')])
 def test_download_loads_each_source_once_and_preserves_public_contract(monkeypatch, kind, mime):
     source, fake = install(monkeypatch)
+    note = 'Shared in the app only'
+    source.expenses[0]['note'] = note
     monkeypatch.setattr(reports, '_compute_balances', AsyncMock(side_effect=AssertionError('Export must reuse preloaded records')))
     route = getattr(reports, 'report_' + kind)
     response = asyncio.run(route('sample-group', 'token'))
@@ -102,9 +104,12 @@ def test_download_loads_each_source_once_and_preserves_public_contract(monkeypat
         wb = load_workbook(io.BytesIO(content))
         assert wb.sheetnames == ['Summary', 'Members & Families', 'Transactions', 'Payments']
         assert wb['Summary']['B9'].value == build_report_data(source).net
+        assert not any(note in str(cell) for sheet in wb for row in sheet.values for cell in row)
     else:
         assert content.startswith(b'%PDF')
-        assert len(PdfReader(io.BytesIO(content)).pages) >= 4
+        pages = PdfReader(io.BytesIO(content)).pages
+        assert len(pages) >= 4
+        assert note not in ' '.join(page.extract_text() for page in pages)
 
 
 @pytest.mark.parametrize('kind', ['xlsx', 'pdf'])

@@ -46,7 +46,7 @@ def test_successful_expense_enqueues_after_insert(monkeypatch):
     result = run(expenses.add_expense(
         "t1",
         ExpenseIn(
-            amount=-25, category="Food", description="Refund", date="25-08-26",
+            amount=-25, category="Food", description="Refund", date="25-08-26", note="Refund for one plate",
             paid_by_member_id="m1", split_member_ids=[],
         ),
         BackgroundTasks(),
@@ -61,6 +61,7 @@ def test_successful_expense_enqueues_after_insert(monkeypatch):
     assert kwargs["actor_user_id"] == "u1"
     assert kwargs["actor_name"] == "One"
     assert kwargs["expense_heading"] == "Refund"
+    assert "Refund for one plate" not in repr(kwargs)
 
 
 @pytest.mark.parametrize(

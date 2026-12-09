@@ -150,11 +150,16 @@ def test_concurrent_retry_and_changed_intent(monkeypatch):
 
 def test_lost_response_and_deleted_expense_replay(monkeypatch):
     store = setup(monkeypatch)
-    request = body(store)
+    request = body(store, note="  Keep the return ticket  ")
     accepted = asyncio.run(create(request))
+    assert accepted["expense"]["note"] == store.expenses[0]["note"] == "Keep the return ticket"
+    changed_note = body(store, mutation_id=str(request.client_mutation_id), note="A changed note")
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(create(changed_note))
+    assert error.value.detail["code"] == "client_mutation_conflict"
     store.expenses.clear()
     store.trip = None
-    replay = asyncio.run(create(request))
+    replay = asyncio.run(create(body(store, mutation_id=str(request.client_mutation_id), note="Keep the return ticket")))
     assert replay == accepted
     assert store.expenses == []
     assert len(store.receipts) == len(store.audit) == len(store.notifications) == 1
@@ -224,12 +229,13 @@ def test_failed_side_effect_rolls_back_receipt_and_allows_same_id_retry(monkeypa
 
 def test_budget_warning_consumes_no_id_and_force_can_reuse_it(monkeypatch):
     store = setup(monkeypatch, budget=5)
-    request = body(store)
+    request = body(store, note="Reserved before the price changed")
     warning = asyncio.run(create(request))
     assert warning["requires_confirmation"] is True
     assert store.receipts == store.expenses == []
     accepted = asyncio.run(create(request, force=True))
     assert accepted["warning"] == warning["warning"]
+    assert accepted["expense"]["note"] == request.note
     assert asyncio.run(create(request)) == accepted
     assert len(store.receipts) == len(store.expenses) == 1
 

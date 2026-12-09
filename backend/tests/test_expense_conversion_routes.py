@@ -136,6 +136,18 @@ def test_description_only_edit_does_not_reconvert_or_change_version(monkeypatch)
     assert mutation == {"$set": {"description": "Updated"}}
 
 
+def test_note_only_edit_with_a_historical_payer_preserves_financial_evidence(monkeypatch):
+    original = foreign_expense(paid_by_member_id="former-member", conversion_history=[{"rate": "3.5204"}])
+    collection = setup_route(monkeypatch, original)
+    convert = AsyncMock()
+    monkeypatch.setattr(expenses, "convert_expense", convert)
+    monkeypatch.setattr(expenses, "MULTI_CURRENCY_EXPENSES_ENABLED", False)
+    result = run(expenses.update_expense("t1", "e1", ExpenseUpdate(note="Keep the slip"), user={"id": "u1"}))
+    assert result == {**expenses.serialize_bson(original), "note": "Keep the slip"}
+    assert collection.mutations[0][1] == {"$set": {"note": "Keep the slip"}}
+    convert.assert_not_awaited()
+
+
 def test_legacy_description_edit_does_not_add_conversion_metadata(monkeypatch):
     document = foreign_expense(
         amount=125.50,

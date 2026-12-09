@@ -343,12 +343,12 @@ it('shows a pending expense once across remounts without adding it to confirmed 
   const pending = {
     clientMutationId: 'uuid-pending', accountId: 'u1', tripId: 't1', operation: 'expense_create',
     state: 'queued', queuedAt: 100, canonicalResourceId: null,
-    payload: { amount: -200, currency: 'INR', description: 'Refund pending', category: 'Food',
+    payload: { amount: -200, currency: 'INR', description: 'Refund pending', category: 'Food', note: 'Waiting for reimbursement',
       date: '25-09-26', paid_by_member_id: 'm1', split_member_ids: ['m1'] },
   };
   mockListPendingExpenses.mockResolvedValue([pending]);
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const renderer = await mountTrip({ expenses: [expense(500)] });
+    const renderer = await mountTrip({ expenses: [{ ...expense(500), note: 'Split the lunch special' }] });
     expect(textContent(hostByTestID(renderer.root, 'T', 'trip-budget-used-spent'))).toContain('500');
     expect(hostsByTestID(renderer.root, 'trip-pending-summary')).toHaveLength(1);
     await act(async () => {
@@ -356,7 +356,9 @@ it('shows a pending expense once across remounts without adding it to confirmed 
     });
     expect(hostsByTestID(renderer.root, 'pending-expense-item-uuid-pending')).toHaveLength(1);
     expect(hostByTestID(renderer.root, 'Card', 'pending-expense-item-uuid-pending')
-      .props.accessibilityLabel).toContain('Pending sync. Saved on this device');
+      .props.accessibilityLabel).toContain('Note. Waiting for reimbursement');
+    expect(textContent(hostByTestID(renderer.root, 'T', 'pending-expense-note-uuid-pending'))).toBe('Waiting for reimbursement');
+    expect(textContent(hostByTestID(renderer.root, 'T', 'expense-note-e-500'))).toBe('Split the lunch special');
     expect(hostsByTestID(renderer.root, 'pending-expense-status-uuid-pending')).toHaveLength(1);
     expect(hostsByTestID(renderer.root, 'expense-item-e-500')).toHaveLength(1);
     await act(async () => { renderer.unmount(); });

@@ -68,6 +68,9 @@ def intent_fingerprint(body) -> str:
         exclude={"client_mutation_id", "receipt_id", "receipt_base64"},
     )
     intent["description"] = intent["description"] or ""
+    # Existing receipts were hashed without an empty note field.
+    if intent.get("note") is None:
+        intent.pop("note", None)
     intent["weight_snapshots"] = intent["weight_snapshots"] or None
     intent["expected_roster"]["members"].sort(key=lambda member: member["id"])
     intent = _canonical_value(intent)

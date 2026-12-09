@@ -35,7 +35,7 @@ const trip = {
     user_id: 'user-1', email: 'private@example.com', mobile_number: '+919999999999' }],
 };
 const expenses = [{ id: 'expense-1', amount: 250, currency: 'INR', category: 'Food',
-  description: 'Lunch', date: '25-09-26', paid_by_member_id: 'member-1',
+  description: 'Lunch', note: 'Tea included', date: '25-09-26', paid_by_member_id: 'member-1',
   split_member_ids: ['member-1'] }];
 const balances = { net: { 'member-1': 250 }, transfers: [], currency: 'INR',
   members: trip.members, per_person: [] };
@@ -92,7 +92,7 @@ it('restores a complete trip after a simulated cold restart and keeps private fi
   const persisted = snapshots.get(key('user-1', 'trip-1'))!;
   expect(persisted.payload).toMatchObject({
     trip: { name: 'Coast', members: [{ name: 'Ada' }] },
-    expenses: { version: 2, complete: true, items: [{ amount: 250 }] }, balances: { net: { 'member-1': 250 } },
+    expenses: { version: 2, complete: true, items: [{ amount: 250, note: 'Tea included' }] }, balances: { net: { 'member-1': 250 } },
     spend: { total: 250 }, payments: [{ amount: 100, note: 'Cash' }],
   });
   expect(JSON.stringify(persisted.payload)).not.toMatch(/private@example|9999999999|private@upi|do-not-cache/);
@@ -102,6 +102,7 @@ it('restores a complete trip after a simulated cold restart and keeps private fi
   const restored = await loadTripReadBundle('user-1', 'trip-1');
   expect(restored.source).toBe('cache');
   expect(restored.fetchedAt).toBe(persisted.fetchedAt);
+  expect(restored.data?.expenses).toEqual(expenses);
   expect(restored.data?.balances).toEqual(persisted.payload && (persisted.payload as any).balances);
   expect((await loadTripList('user-1')).data).toHaveLength(1);
 });

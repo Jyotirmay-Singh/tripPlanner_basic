@@ -203,11 +203,13 @@ it('requires explicit confirmation before sending a budget overage with the save
     operation: 'expense_create', state: 'needs_review',
     lastSafeErrorCode: 'budget_confirmation_required',
     reviewContext: { warning: '12 INR over budget' },
-    payload: { amount: 12, currency: 'INR', category: 'Food', date: '25-09-26',
+    payload: { amount: 12, currency: 'INR', category: 'Food', date: '25-09-26', note: 'Advance for the table',
       paid_by_member_id: 'member-1', split_member_ids: ['member-1'], split_mode: 'PER_CAPITA' },
   }]);
   let renderer: any;
   await act(async () => { renderer = TestRenderer.create(<PendingExpenseDetail />); });
+  expect(renderer.root.findAllByType('T').find((node: any) => node.props.testID === 'pending-expense-note')?.props.children)
+    .toBe('Advance for the table');
   expect(mockApproveBudget).not.toHaveBeenCalled();
   await act(async () => {
     renderer.root.findByProps({ testID: 'pending-budget-approve' }).props.onPress();

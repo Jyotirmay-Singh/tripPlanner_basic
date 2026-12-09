@@ -135,6 +135,24 @@ def test_echoed_financial_values_do_not_normalize_or_reconvert():
         planned(version_two(ledger()), "replace_expense", changes={"amount": "120", "custom_amounts": {"b": "119.5"}})
 
 
+def test_note_edits_use_metadata_and_keep_note_text_out_of_financial_plans():
+    data = version_two(ledger())
+    dinner = next(row for row in data.expenses if row["id"] == "dinner")
+    original_basis = service.basis(data)
+    dinner["note"] = "Shared with the group"
+    assert service.basis(data) == original_basis
+    assert metadata_changes(dinner, ExpenseUpdate(note=" New note "), "INR") == {"note": "New note"}
+    assert metadata_changes(dinner, ExpenseUpdate(note=None), "INR") == {"note": None}
+    assert metadata_changes(dinner, ExpenseUpdate(description="Updated"), "INR") == {"description": "Updated"}
+
+    proposal = planned(data, "replace_expense", changes={"amount": 120})
+    assert "note" not in proposal["expenses"][0]
+    assert "note" not in proposal["revisions"][0]["financial_snapshot"]
+    with pytest.raises(CoverageError) as error:
+        planned(data, "replace_expense", changes={"note": "Via review"})
+    assert error.value.code == "invalid_correction_fields"
+
+
 def test_dry_run_is_repeatable_redacted_and_leaves_ambiguous_cash_unallocated():
     data = ledger([expense(), expense("other", 100)])
     data.payments.append({"id": "p", "trip_id": "t", "amount": 100, "from_member_id": "b", "to_member_id": "a",

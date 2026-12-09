@@ -16,6 +16,7 @@ import { SPACING, CONTENT_MAX_WIDTH } from '../../../src/theme';
 import { Screen, Card, Button, EmptyState, useToast } from '../../../src/ui';
 import ConfirmModal from '../../../src/ConfirmModal';
 import T from '../../../src/T';
+import { ExpenseNoteText } from '../../../src/ExpenseNoteField';
 
 export default function PendingExpenseDetail() {
   const { id, mutationId } = useLocalSearchParams<{ id: string; mutationId: string }>();
@@ -158,6 +159,7 @@ export default function PendingExpenseDetail() {
             <T>{display.amount}</T>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><CategoryBadge name={String(payload.category)} /><T style={{ flex: 1 }}>{String(payload.category)}</T></View>
             <T variant="caption" muted>{String(payload.date)}</T>
+            <ExpenseNoteText value={payload.note} testID="pending-expense-note" />
             <T variant="caption" muted>Paid by {nameOf(String(payload.paid_by_member_id))}</T>
             <T variant="caption" muted>Split: {String(payload.split_mode).replace('_', ' ').toLowerCase()}</T>
             <T variant="caption" muted>

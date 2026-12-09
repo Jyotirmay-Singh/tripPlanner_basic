@@ -14,7 +14,7 @@ def metadata_changes(expense, body, currency):
     for key, value in sent.items():
         if key in {"force", "expected_conversion_version"}:
             continue
-        if key in {"description", "category", "time"}:
+        if key in {"description", "category", "time", "note"}:
             if value != expense.get(key):
                 result[key] = value
             continue

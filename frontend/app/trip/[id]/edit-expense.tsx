@@ -14,6 +14,8 @@ import { useAuth } from '../../../src/AuthContext';
 import { useTheme } from '../../../src/ThemeContext';
 import { SPACING, RADIUS, FONTS, CONTENT_MAX_WIDTH } from '../../../src/theme';
 import T from '../../../src/T';
+import ExpenseNoteField, { ExpenseNoteText } from '../../../src/ExpenseNoteField';
+import { EXPENSE_NOTE_LIMIT, expenseNoteLength, normalizeExpenseNote } from '../../../src/expenseNote';
 import SplitModeSelector, { SplitMode, splitPreviewLabel } from '../../../src/SplitModeSelector';
 import ExactSplitEditor from '../../../src/ExactSplitEditor';
 import { ExactRow, buildExactRows, reconcile, resolveEntityShares, rowsToCustomAmounts } from '../../../src/exactSplit';
@@ -48,7 +50,7 @@ type Trip = { id: string; name: string; currency: string; owner_id: string; admi
   expense_settlement_activation_version?: number; financial_write_guard_version?: number };
 type Expense = {
   id: string; amount: number; currency?: string; category: string;
-  description?: string; date: string; time?: string | null; paid_by_member_id: string;
+  description?: string; note?: string | null; date: string; time?: string | null; paid_by_member_id: string;
   split_member_ids: string[]; split_mode?: SplitMode;
   weight_snapshots?: Record<string, number> | null; receipt_base64?: string | null;
   family_participants?: Record<string, string[]> | null;
@@ -72,6 +74,17 @@ type Expense = {
 function numericMap(values?: Record<string, string | number> | null): Record<string, number> | null {
   if (!values) return null;
   return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, Number(value)]));
+}
+
+function storedExactAmounts(expense: Expense) {
+  return expense.original_custom_amounts ?? (expense.custom_amounts
+    ? Object.fromEntries(Object.entries(expense.custom_amounts).map(([key, value]) => [key, Math.abs(value)]))
+    : null);
+}
+
+function sameSelection(left: string[], right: string[]) {
+  const rightIds = new Set(right);
+  return left.length === right.length && left.every((id) => rightIds.has(id));
 }
 
 function exactMapKey(
@@ -103,6 +116,8 @@ export default function EditExpense() {
   } = useAuth();
   const router = useRouter();
   const { show: showToast } = useToast();
+  const expenseScope = `${user?.id}:${id}:${eid}`;
+  const [loadedScope, setLoadedScope] = useState<string | null>(null);
   const [trip, setTrip] = useState<Trip | null>(null);
   const [financialRequest, setFinancialRequest] = useState<ReviewRequest | null>(null);
   const [createdBy, setCreatedBy] = useState<string | null | undefined>(undefined);
@@ -114,6 +129,7 @@ export default function EditExpense() {
   // Net of every OTHER transaction's signed amount — drives the soft "refund > spend" warning only.
   const [tripNetSpendExcl, setTripNetSpendExcl] = useState(0);
   const [desc, setDesc] = useState('');
+  const [noteDraft, setNoteDraft] = useState('');
   const [cat, setCat] = useState<string>('Food');
   // Date held in display form (dd/mm/yyyy) for the picker; converted to stored DD-MM-YY at save.
   const [dateDisplay, setDateDisplay] = useState('');
@@ -130,6 +146,7 @@ export default function EditExpense() {
   const [receiptUri, setReceiptUri] = useState<string | null>(null);
   const [newAsset, setNewAsset] = useState<{ uri: string; mimeType?: string; fileName?: string } | null>(null);
   const [hadReceipt, setHadReceipt] = useState(false);
+  const [receiptRemoved, setReceiptRemoved] = useState(false);
   const [viewerOpen, setViewerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -152,12 +169,15 @@ export default function EditExpense() {
   }, [refreshRuntimeConfig]);
 
   useEffect(() => {
+    if (!user?.id || !id || !eid) return;
+    let active = true;
     (async () => {
       const [t, e, exps] = await Promise.all([
         api<Trip>(`/trips/${id}`),
         getExpense<Expense>(id, eid),
         readExpenses<Expense>(id),
       ]);
+      if (!active) return;
       setTrip(t);
       setLoadedExpense(e);
       setTripNetSpendExcl(exps.items.filter((x) => x.id !== eid).reduce((s, x) => s + x.amount, 0));
@@ -165,6 +185,7 @@ export default function EditExpense() {
       const sourceAmount = e.original_amount ?? e.amount;
       const sourceCurrency = e.original_currency || e.currency || t.currency || 'INR';
       setAmount(String(sourceAmount)); setDesc(e.description || '');
+      setNoteDraft(e.note ?? '');
       setExpenseCurrency(sourceCurrency);
       setCat(e.category); setDateDisplay(ddmmyyToDDMMYYYY(e.date)); setTime(e.time || '');
       setPaidBy(e.paid_by_member_id);
@@ -173,11 +194,7 @@ export default function EditExpense() {
       setSplitMode(e.split_mode || 'PER_CAPITA');
       setWeightOverrides(e.weight_snapshots || {});
       setFamilyExcluded(excludedFromParticipants(t.members, e.family_participants));
-      const originalCustom = numericMap(e.original_custom_amounts)
-        || (e.custom_amounts
-          ? Object.fromEntries(Object.entries(e.custom_amounts).map(([key, value]) => [key, Math.abs(value)]))
-          : null);
-      setExactRows(buildExactRows(t.members, originalCustom));
+      setExactRows(buildExactRows(t.members, numericMap(storedExactAmounts(e))));
       if (e.conversion_version != null) {
         setLockedConversion({
           version: e.conversion_version,
@@ -199,18 +216,24 @@ export default function EditExpense() {
       }
       const has = !!(e.has_receipt || e.receipt_id || e.receipt_base64);
       setHadReceipt(has);
+      setReceiptRemoved(false);
+      setReceiptUri(null);
+      setNewAsset(null);
+      setLoadedScope(expenseScope);
       if (has) {
         const token = await getToken();
-        if (token) setReceiptUri(receiptUrl(id, eid, token));
+        if (active && token) setReceiptUri(receiptUrl(id, eid, token));
       }
-    })().catch((error) => showToast(error?.message || 'Could not load transaction', 'error'));
-  }, [id, eid, showToast]);
+    })().catch((error) => { if (active) showToast(error?.message || 'Could not load transaction', 'error'); });
+    return () => { active = false; };
+  }, [id, eid, expenseScope, showToast, user?.id]);
 
   const applyAsset = (r: ImagePicker.ImagePickerResult) => {
     if (!r.canceled && r.assets[0]?.uri) {
       const a = r.assets[0];
       setNewAsset({ uri: a.uri, mimeType: a.mimeType || 'image/jpeg', fileName: a.fileName ?? undefined });
       setReceiptUri(a.uri);
+      setReceiptRemoved(false);
     }
   };
 
@@ -222,7 +245,46 @@ export default function EditExpense() {
     applyAsset(await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.4, allowsEditing: true }));
   };
 
+  const note = normalizeExpenseNote(noteDraft);
+  const savedNote = normalizeExpenseNote(loadedExpense?.note);
+  const noteTooLong = expenseNoteLength(note) > EXPENSE_NOTE_LIMIT;
+  const noteUpdate = note === savedNote ? {} : { note };
+  const shouldOnlySaveNote = () => {
+    if (!trip || !loadedExpense || note === savedNote || newAsset || (hadReceipt && receiptRemoved) || requoteRequired) {
+      return false;
+    }
+    const sourceAmount = String(loadedExpense.original_amount ?? loadedExpense.amount);
+    const sourceCurrency = loadedExpense.original_currency || loadedExpense.currency || trip.currency;
+    if ((amount !== sourceAmount && parseAmount(amount) !== Number(sourceAmount))
+        || expenseCurrency !== sourceCurrency || desc !== (loadedExpense.description || '')
+        || cat !== loadedExpense.category || dateDisplay !== ddmmyyToDDMMYYYY(loadedExpense.date)
+        || time !== (loadedExpense.time || '') || paidBy !== loadedExpense.paid_by_member_id
+        || splitMode !== (loadedExpense.split_mode || 'PER_CAPITA')) {
+      return false;
+    }
+    if (splitMode === 'EXACT') {
+      return exactMapKey(rowsToCustomAmounts(exactRows), expenseCurrency)
+        === exactMapKey(storedExactAmounts(loadedExpense), sourceCurrency);
+    }
+    const originalSelection = loadedExpense.split_member_ids?.length
+      ? loadedExpense.split_member_ids : trip.members.map((member) => member.id);
+    const originalExclusions = excludedFromParticipants(trip.members, loadedExpense.family_participants);
+    return sameSelection(splitSel, originalSelection)
+      && splitSel.every((id) => sameSelection(familyExcluded[id] || [], originalExclusions[id] || []));
+  };
+  const noteOnlySave = shouldOnlySaveNote();
+
   const save = async (force = false) => {
+    if (noteTooLong || saving || loadedScope !== expenseScope) return;
+    if (noteOnlySave) {
+      setSaving(true);
+      try {
+        await api(`/trips/${id}/expenses/${eid}`, { method: 'PATCH', body: { note } });
+        router.back();
+      } catch (error: any) { showToast(error.message || 'Could not save the note', 'error'); }
+      finally { setSaving(false); }
+      return;
+    }
     if (!isCategoryName(cat)) { showToast('Choose an approved category before saving.', 'error'); return; }
     if (!trip || !paidBy || !loadedExpense) return;
     const isForeign = expenseCurrency !== trip.currency;
@@ -252,11 +314,7 @@ export default function EditExpense() {
     const dateChanged = date !== loadedExpense.date;
     const conversionInputsChanged = amountChanged || currencyChanged || dateChanged;
     const currentExact = splitMode === 'EXACT' ? rowsToCustomAmounts(exactRows) : null;
-    const baselineExact = loadedExpense.original_custom_amounts
-      || (loadedExpense.custom_amounts
-        ? Object.fromEntries(Object.entries(loadedExpense.custom_amounts)
-          .map(([key, value]) => [key, Math.abs(value)]))
-        : null);
+    const baselineExact = storedExactAmounts(loadedExpense);
     const exactChanged = splitMode === 'EXACT'
       && (
         loadedExpense.split_mode !== 'EXACT'
@@ -337,7 +395,7 @@ export default function EditExpense() {
         };
       }
       body = applyExpenseEditConversionContract({
-        body,
+        body: { ...body, ...noteUpdate },
         multiCurrencyEnabled: multiCurrencyExpensesEnabled,
         originalAmount: a,
         sourceCurrency: expenseCurrency,
@@ -358,7 +416,7 @@ export default function EditExpense() {
       } catch (failure: any) {
         if (guardedTrip(trip) && failure.detailCode === 'settlement_correction_required') {
           setFinancialRequest({ operation: 'replace_expense', target_id: eid,
-            changes: Object.fromEntries(Object.entries(body).filter(([key]) => !['force', 'description', 'category', 'time'].includes(key))) });
+            changes: Object.fromEntries(Object.entries(body).filter(([key]) => !['force', 'description', 'category', 'time', 'note'].includes(key))) });
           return;
         }
         throw failure;
@@ -370,7 +428,7 @@ export default function EditExpense() {
       }
       if (newAsset) {
         await uploadReceipt(id, eid, newAsset);
-      } else if (hadReceipt && !receiptUri) {
+      } else if (hadReceipt && receiptRemoved) {
         await deleteReceipt(id, eid);
       }
       router.back();
@@ -388,7 +446,7 @@ export default function EditExpense() {
     catch (e: any) { showToast(e.message || 'Delete failed', 'error'); }
   };
 
-  if (!trip || !loadedExpense) {
+  if (!trip || !loadedExpense || loadedScope !== expenseScope) {
     return (
       <Screen edges={['left', 'right', 'bottom']}><SkeletonCard count={4} /></Screen>
     );
@@ -416,11 +474,7 @@ export default function EditExpense() {
     || expenseCurrency !== baselineCurrency
     || ddmmyyyyToDDMMYY(dateDisplay) !== loadedExpense.date;
   const currentExact = splitMode === 'EXACT' ? rowsToCustomAmounts(exactRows) : null;
-  const baselineExact = loadedExpense.original_custom_amounts
-    || (loadedExpense.custom_amounts
-      ? Object.fromEntries(Object.entries(loadedExpense.custom_amounts)
-        .map(([key, value]) => [key, Math.abs(value)]))
-      : null);
+  const baselineExact = storedExactAmounts(loadedExpense);
   const exactChanged = splitMode === 'EXACT'
     && (
       loadedExpense.split_mode !== 'EXACT'
@@ -543,6 +597,10 @@ export default function EditExpense() {
               autoCapitalize="sentences"
               returnKeyType="next"
             />
+            {canModify ? (
+              <ExpenseNoteField key={expenseScope} testID="ee-note" value={noteDraft}
+                onChangeText={setNoteDraft} initiallyExpanded={savedNote !== null} />
+            ) : <ExpenseNoteText value={savedNote} testID="ee-note-readonly" />}
 
             <View>
               <T variant="label" muted>Category *</T>
@@ -701,7 +759,7 @@ export default function EditExpense() {
                     <Image source={{ uri: receiptUri }} style={{ width: '100%', height: 200, borderRadius: RADIUS.lg }} />
                   </TouchableOpacity>
                   {canModify && (
-                    <TouchableOpacity onPress={() => { setReceiptUri(null); setNewAsset(null); }} style={{ marginTop: 8, alignSelf: 'flex-start' }}>
+                    <TouchableOpacity onPress={() => { setReceiptUri(null); setNewAsset(null); setReceiptRemoved(true); }} style={{ marginTop: 8, alignSelf: 'flex-start' }}>
                       <T color={colors.danger} style={{ fontWeight: '700' }}>Remove</T>
                     </TouchableOpacity>
                   )}
@@ -721,7 +779,9 @@ export default function EditExpense() {
 
             {canModify && (
               <>
-                <Button label="Save changes" icon="check" onPress={() => save(false)} loading={saving} disabled={!!amountPrecisionIssue || currencyBlocked || conversionPending || (splitMode === 'EXACT' && !exactRec.isValid)} fullWidth size="lg" testID="ee-save" style={{ marginTop: SPACING.sm }} />
+                <Button label="Save changes" icon="check" onPress={() => save(false)} loading={saving}
+                  disabled={noteTooLong || (!noteOnlySave && (!!amountPrecisionIssue || currencyBlocked || conversionPending || (splitMode === 'EXACT' && !exactRec.isValid)))}
+                  fullWidth size="lg" testID="ee-save" style={{ marginTop: SPACING.sm }} />
                 <Button label="Delete transaction" icon="trash" variant="destructive" onPress={() => setConfirmDelete(true)} fullWidth testID="ee-delete" />
               </>
             )}
@@ -744,13 +804,13 @@ export default function EditExpense() {
           setFinancialRequest(null);
           try {
             if (result.operation !== 'void_expense') {
-              await api(`/trips/${id}/expenses/${eid}`, { method: 'PATCH', body: { description: desc, category: cat, time: time || null } });
+              await api(`/trips/${id}/expenses/${eid}`, { method: 'PATCH', body: { description: desc, category: cat, time: time || null, ...noteUpdate } });
               if (newAsset) await uploadReceipt(id, eid, newAsset);
-              else if (hadReceipt && !receiptUri) await deleteReceipt(id, eid);
+              else if (hadReceipt && receiptRemoved) await deleteReceipt(id, eid);
             }
             showToast(result.status === 'applied' ? 'Correction applied; prior evidence retained.' : 'Correction submitted for approval.', 'success');
             router.back();
-          } catch (error: any) { showToast(error.message || 'Correction saved. Refresh to update the description or receipt.', 'error'); }
+          } catch (error: any) { showToast(error.message || 'Correction saved. Reopen the expense to retry its details.', 'error'); }
         }} />
       <ConfirmModal
         visible={!!budgetWarn}

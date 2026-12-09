@@ -29,6 +29,7 @@ export type ExpenseCreatePayload = Record<string, unknown> & {
   split_mode: 'PER_CAPITA' | 'PER_FAMILY' | 'EXACT';
   category: string;
   date: string;
+  note?: string;
 };
 export type PendingExpense = StoredOutboxItem & { payload: ExpenseCreatePayload };
 

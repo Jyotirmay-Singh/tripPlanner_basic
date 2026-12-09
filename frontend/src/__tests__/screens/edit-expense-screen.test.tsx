@@ -16,7 +16,7 @@ jest.mock('expo-image-picker', () => ({
   requestMediaLibraryPermissionsAsync: jest.fn(),
   launchImageLibraryAsync: jest.fn(),
 }));
-jest.mock('../../FinancialReviewSheet', () => ({ __esModule: true, default: () => null }));
+jest.mock('../../FinancialReviewSheet', () => ({ __esModule: true, default: (p: any) => p.request ? require('react').createElement('FinancialReviewSheet', p) : null }));
 jest.mock('../../ConfirmModal', () => ({ __esModule: true, default: () => null }));
 jest.mock('../../SplitModeSelector', () => ({ __esModule: true, default: (props: any) => require('react').createElement('SplitModeSelector', props), splitPreviewLabel: () => '' }));
 jest.mock('../../ExactSplitEditor', () => ({ __esModule: true, default: (props: any) => require('react').createElement('ExactSplitEditor', props) }));
@@ -87,7 +87,7 @@ it('handles denied iOS gallery access while retaining the loaded Edit form', asy
 });
 
 it.each(['PER_CAPITA', 'EXACT'])('edits one category while retaining %s allocations and source amount', async (split_mode) => {
-  (getExpense as jest.Mock).mockResolvedValue({ ...baseline, split_mode, ...(split_mode === 'EXACT' ? { custom_amounts: { m1: 100 }, original_custom_amounts: { m1: '100' } } : {}) });
+  (getExpense as jest.Mock).mockResolvedValue({ ...baseline, note: 'Details for the group', split_mode, ...(split_mode === 'EXACT' ? { custom_amounts: { m1: 100 }, original_custom_amounts: { m1: '100' } } : {}) });
   const renderer = await mount();
   await act(async () => renderer.root.findByType(require('../../ui/CategoryPicker').default).props.onChange('Taxes & Government Fees'));
   expect(renderer.root.findByProps({ testID: 'ee-amount' }).props.value).toBe('100');
@@ -96,6 +96,7 @@ it.each(['PER_CAPITA', 'EXACT'])('edits one category while retaining %s allocati
   const patch = (api as jest.Mock).mock.calls.find((call) => call[1]?.method === 'PATCH')?.[1].body;
   expect(patch).toMatchObject({ category: 'Taxes & Government Fees', split_mode, description: 'Original', paid_by_member_id: 'm1' });
   expect(patch.conversion).toBeUndefined();
+  expect(patch).not.toHaveProperty('note');
   expect(patch.date).toBeUndefined(); // Unchanged conversion inputs must stay locked.
   expect(patch.original_custom_amounts).toBeUndefined();
   expect(mockBack).toHaveBeenCalledTimes(1);
@@ -111,7 +112,7 @@ it('requires explicit approved selection for unknown historical values and keeps
 });
 
 it.each([true, false])('allows editing only when the expense creator shares the current family: %s', async (sameFamily) => {
-  const loaded = { ...baseline, created_by: 'family-creator' };
+  const loaded = { ...baseline, created_by: 'family-creator', note: 'Paid in cash' };
   const family = { id: 'family', name: 'Family', kind: 'family', family_members: ['Creator', 'Relative'],
     family_member_ids: ['person-creator', 'person-relative'],
     family_member_user_ids: ['family-creator', sameFamily ? 'u1' : 'unrelated-account'] };
@@ -130,12 +131,60 @@ it.each([true, false])('allows editing only when the expense creator shares the 
     expect(patch?.[1].body.description).toBe('Updated by family');
     expect(mockBack).toHaveBeenCalledTimes(1);
   } else {
+    expect(renderer.root.findAllByProps({ testID: 'ee-note-readonly' }).length).toBeGreaterThan(0);
+    expect(formControl(renderer, 'ee-note', 'onChangeText')).toBeUndefined();
     expect((api as jest.Mock).mock.calls.some((call) => call[1]?.method === 'PATCH')).toBe(false);
   }
   await act(async () => renderer.unmount());
 });
 
 function formControl(r: any, id: string, event = 'onPress') { return r.root.findAll((n: any) => n.props.testID === id && typeof n.props[event] === 'function')[0]; }
+
+it('clears a guarded foreign expense note without resubmitting money or touching a receipt', async () => {
+  const group = { ...trip, expense_settlement_activation_version: 1 };
+  (getExpense as jest.Mock).mockResolvedValue({ ...baseline, note: 'Visible to the group', has_receipt: true,
+    original_amount: '10', original_currency: 'USD', exchange_rate: '10' });
+  (api as jest.Mock).mockImplementation(async (_path: string, options: any) => options?.method === 'PATCH'
+    ? { ...baseline, note: null } : group);
+  const renderer = await mount();
+  expect(formControl(renderer, 'ee-note', 'onChangeText').props.value).toBe('Visible to the group');
+  await act(async () => formControl(renderer, 'ee-note', 'onChangeText').props.onChangeText(''));
+  expect(formControl(renderer, 'ee-note', 'onChangeText').props.value).toBe('');
+  expect(formControl(renderer, 'ee-save').props.disabled).toBe(false);
+  await act(async () => formControl(renderer, 'ee-save').props.onPress());
+  expect(api).toHaveBeenCalledWith('/trips/t1/expenses/e1', { method: 'PATCH', body: { note: null } });
+  expect(require('../../api').quoteExchangeRate).not.toHaveBeenCalled();
+  expect(require('../../api').deleteReceipt).not.toHaveBeenCalled();
+  expect(mockBack).toHaveBeenCalledTimes(1);
+  await act(async () => renderer.unmount());
+});
+
+it('saves a changed note as metadata after submitting a financial correction', async () => {
+  const group = { ...trip, expense_settlement_activation_version: 1 };
+  (api as jest.Mock).mockImplementation(async (_path: string, options: any) => {
+    if (options?.method !== 'PATCH') return group;
+    if (options.body.original_amount) {
+      throw Object.assign(new Error('Review required'), { detailCode: 'settlement_correction_required' });
+    }
+    return baseline;
+  });
+  const renderer = await mount();
+  await act(async () => formControl(renderer, 'ee-note-add').props.onPress());
+  await act(async () => {
+    formControl(renderer, 'ee-note', 'onChangeText').props.onChangeText('  Paid in advance  ');
+    formControl(renderer, 'ee-amount', 'onChangeText').props.onChangeText('125');
+  });
+  await act(async () => formControl(renderer, 'ee-save').props.onPress());
+  const sheet = renderer.root.findByType('FinancialReviewSheet' as any);
+  expect(sheet.props.request.changes).toHaveProperty('original_amount', '125');
+  expect(sheet.props.request.changes).not.toHaveProperty('note');
+  await act(async () => sheet.props.onComplete({ operation: 'replace_expense', status: 'awaiting_approval' }));
+  expect(api).toHaveBeenLastCalledWith('/trips/t1/expenses/e1', {
+    method: 'PATCH', body: { description: 'Original', category: 'Food', time: null, note: 'Paid in advance' },
+  });
+  expect(mockBack).toHaveBeenCalledTimes(1);
+  await act(async () => renderer.unmount());
+});
 async function exerciseChooser(r: any, prefix: string) {
   await act(async () => formControl(r, `${prefix}-category`).props.onPress());
   await act(async () => formControl(r, `${prefix}-category-search`, 'onChangeText').props.onChangeText('taxi'));

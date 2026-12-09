@@ -154,15 +154,20 @@ def test_financial_preview_does_not_restore_newer_receipt_or_harmless_metadata(m
     async def exercise():
         async with isolated(monkeypatch) as (database, _, _):
             await setup(monkeypatch, database)
-            await database.expenses.update_one({"id": "dinner"}, {"$set": {"receipt_id": "old-blob", "time": "10:00"}})
+            await database.expenses.update_one({"id": "dinner"}, {"$set": {
+                "receipt_id": "old-blob", "time": "10:00", "note": "Old note",
+            }})
             review = await preview(database)
             attachment = await receipt_versions.switch("t", "dinner", "new-blob", {"id": "u_a"})
-            await harmless_updates.expense_metadata("t", "dinner", ExpenseUpdate(description="New description", time="12:00"), {"id": "u_a"})
+            await harmless_updates.expense_metadata("t", "dinner", ExpenseUpdate(
+                description="New description", time="12:00", note="New note",
+            ), {"id": "u_a"})
             await corrections.create("t", create_body(review), {"id": "admin"})
             expense = await database.expenses.find_one({"id": "dinner"})
             assert expense["receipt_version_id"] == attachment["receipt_version_id"]
             assert expense["receipt_id"] == "new-blob" and expense["time"] == "12:00"
             assert expense["description"] == "New description" and expense["amount"] == 120
+            assert expense["note"] == "New note"
             assert await database.receipt_versions.count_documents({"receipt_id": "old-blob"}) == 1
     asyncio.run(exercise())
 

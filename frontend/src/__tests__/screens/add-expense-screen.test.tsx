@@ -353,7 +353,7 @@ it('rehydrates a rejected family refund and atomically requeues its edited inten
     clientMutationId: 'old-uuid', tripId: 't1', operation: 'expense_create',
     state: 'needs_review', payload: {
       original_amount: '-90', original_currency: 'INR', category: 'Food',
-      description: 'Family refund', date: '25-09-26', time: null,
+      description: 'Family refund', note: 'Two refunded seats', date: '25-09-26', time: null,
       paid_by_member_id: 'family-1', split_member_ids: ['family-1'],
       split_mode: 'PER_FAMILY', family_participants: { 'family-1': ['person-1'] },
       expected_roster: { currency: 'INR', members: [
@@ -363,14 +363,18 @@ it('rehydrates a rejected family refund and atomically requeues its edited inten
   }]);
   const renderer = await mountScreen();
   expect(renderer.root.findByProps({ testID: 'ae-amount' }).props.value).toBe('-90');
+  expect(formControl(renderer, 'ae-note', 'onChangeText').props.value).toBe('Two refunded seats');
   expect(renderer.root.findByType('SplitModeSelector' as any).props.value).toBe('PER_FAMILY');
-  await act(async () => { renderer.root.findByProps({ testID: 'ae-amount' }).props.onChangeText('-80'); });
+  await act(async () => {
+    renderer.root.findByProps({ testID: 'ae-amount' }).props.onChangeText('-80');
+    formControl(renderer, 'ae-note', 'onChangeText').props.onChangeText('  One refunded seat  ');
+  });
   await act(async () => { renderer.root.findByProps({ testID: 'ae-submit' }).props.onPress(); });
   expect(mockCaptureExpense).toHaveBeenCalledTimes(1);
   expect(mockCaptureExpense.mock.calls[0][1]).toBe('old-uuid');
   expect(mockCaptureExpense.mock.calls[0][0].clientMutationId).not.toBe('old-uuid');
   expect(mockCaptureExpense.mock.calls[0][0].payload).toMatchObject({
-    original_amount: '-80', split_member_ids: ['family-1'],
+    original_amount: '-80', split_member_ids: ['family-1'], note: 'One refunded seat',
     family_participants: { 'family-1': ['person-1'] },
   });
   expect(mockRouterReplace).toHaveBeenCalledWith({
@@ -392,6 +396,30 @@ it('keeps Food as default and submits an approved new category string without ch
 });
 
 function formControl(r: any, id: string, event = 'onPress') { return r.root.findAll((n: any) => n.props.testID === id && typeof n.props[event] === 'function')[0]; }
+
+it('expands the optional note and blocks saving until the trimmed text fits', async () => {
+  const r = await mountScreen();
+  const noteInput = { testID: 'ae-note', accessibilityLabel: 'Note (optional)' };
+  expect(r.root.findAllByProps(noteInput)).toHaveLength(0);
+  await act(async () => formControl(r, 'ae-note-add').props.onPress());
+  expect(r.root.findAllByProps(noteInput).length).toBeGreaterThan(0);
+  await act(async () => formControl(r, 'ae-amount', 'onChangeText').props.onChangeText('120'));
+  const overLimit = '🧾'.repeat(150);
+  await act(async () => formControl(r, 'ae-note', 'onChangeText').props.onChangeText(overLimit));
+  expect(formControl(r, 'ae-note', 'onChangeText').props.value).toBe(overLimit);
+  expect(r.root.findAllByProps({ testID: 'ae-note-count', accessibilityLabel: '150 of 149 characters' }).length).toBeGreaterThan(0);
+  expect(r.root.findAllByProps({ testID: 'ae-note-error' }).length).toBeGreaterThan(0);
+  expect(formControl(r, 'ae-submit').props.disabled).toBe(true);
+  await act(async () => formControl(r, 'ae-submit').props.onPress());
+  expect(apiMock.mock.calls.some((call) => call[1]?.method === 'POST')).toBe(false);
+
+  const allowed = '🧾'.repeat(149);
+  await act(async () => formControl(r, 'ae-note', 'onChangeText').props.onChangeText(` ${allowed}\n `));
+  expect(formControl(r, 'ae-submit').props.disabled).toBe(false);
+  await act(async () => formControl(r, 'ae-submit').props.onPress());
+  expect(apiMock.mock.calls.find((call) => call[1]?.method === 'POST')?.[1].body.note).toBe(allowed);
+  await act(async () => r.unmount());
+});
 async function exerciseChooser(r: any, prefix: string) {
   await act(async () => formControl(r, `${prefix}-category`).props.onPress());
   await act(async () => formControl(r, `${prefix}-category-search`, 'onChangeText').props.onChangeText('taxi'));
@@ -416,9 +444,11 @@ it.each(['ordinary', 'EXACT', 'family', 'foreign'])('preserves a populated %s Ad
     return Promise.resolve({ net: {}, transfers: [], total: 0, entities: [] });
   });
   const r = await mountScreen();
+  await act(async () => formControl(r, 'ae-note-add').props.onPress());
   await act(async () => {
     formControl(r, 'ae-amount', 'onChangeText').props.onChangeText('120');
     formControl(r, 'ae-desc', 'onChangeText').props.onChangeText('Preserved receipt and participants');
+    formControl(r, 'ae-note', 'onChangeText').props.onChangeText('Reserved at the group rate');
     formControl(r, 'ae-date', 'onChangeText').props.onChangeText('03/10/2026');
     formControl(r, 'ae-time', 'onChange').props.onChange('14:35');
     if (kind === 'foreign') formControl(r, 'ae-currency', 'onChange').props.onChange('USD');
@@ -444,6 +474,7 @@ it.each(['ordinary', 'EXACT', 'family', 'foreign'])('preserves a populated %s Ad
   await act(async () => formControl(r, 'ae-submit').props.onPress());
   expect(mockRouterBack).not.toHaveBeenCalled();
   const post = apiMock.mock.calls.find((c) => c[1]?.method === 'POST')![1].body;
+  expect(post.note).toBe('Reserved at the group rate');
   expect(post).toMatchObject({ category: 'Taxes & Government Fees', original_amount: '120', original_currency: kind === 'foreign' ? 'USD' : 'INR', description: 'Preserved receipt and participants', paid_by_member_id: 'family-1', date: '03-10-26', time: '14:35', split_mode: kind === 'family' ? 'PER_FAMILY' : kind === 'EXACT' ? 'EXACT' : 'PER_CAPITA' });
   if (kind === 'EXACT') expect(post.original_custom_amounts).toEqual({ 'person-1': 80, 'person-2': 40 });
   if (kind === 'family') expect(post.family_participants).toEqual({ 'family-1': ['person-1'] });

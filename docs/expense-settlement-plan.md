@@ -639,9 +639,10 @@ alone does not require an admin. Zero-money offset reversals require every affec
 consent or a reasoned current-admin approval, bound to the exact plan. Receiving-family receipt
 authority never substitutes for another person's consent.
 
-Harmless description/category/time/payment-note edits compare effective values before any legacy
-normalization or conversion. Receipt changes append immutable versions and change the visible
-pointer. A financial preview cannot overwrite subsequently updated metadata or attachment pointers.
+Harmless edits to the expense description, category, time, or note and edits to payment notes
+compare effective values before any legacy normalization or conversion. Receipt changes append
+immutable versions and change the visible pointer. A financial preview cannot overwrite subsequently
+updated metadata or attachment pointers.
 Prior receipt references remain in correction evidence; old GridFS/inline attachment evidence is
 retained. Unreported bundles may be canceled/released; reported/disputed/confirmed work remains
 `needs_review` against its original amounts, parties, recipient/FX and dependencies. Exact late

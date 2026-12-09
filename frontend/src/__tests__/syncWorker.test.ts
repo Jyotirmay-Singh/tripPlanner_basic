@@ -173,7 +173,10 @@ it('posts only the transaction payload for expense and payment, retaining local 
 });
 
 it('replays a committed expense after a lost response and reconciles exactly one canonical expense', async () => {
-  const f = fixture();
+  const pending = expense();
+  const note = 'Leave the receipt at reception';
+  pending.payload = { ...(pending.payload as Record<string, unknown>), note };
+  const f = fixture([pending]);
   let loseResponse = true;
   f.post.mockImplementationOnce(async (path, opts) => {
     const id = opts.body!.client_mutation_id;
@@ -194,6 +197,9 @@ it('replays a committed expense after a lost response and reconciles exactly one
   expect(f.post).toHaveBeenCalledTimes(2);
   expect(f.post.mock.calls[0][1].body!.client_mutation_id)
     .toBe(f.post.mock.calls[1][1].body!.client_mutation_id);
+  expect(f.post.mock.calls.map(([, request]) => request.body)).toEqual([
+    expect.objectContaining({ note }), expect.objectContaining({ note }),
+  ]);
   expect(f.serverExpenses.size).toBe(1);
   expect(f.rows.get(expenseId)).toMatchObject({ state: 'synced',
     canonicalResourceId: `server-${expenseId}`, syncedAt: now });
@@ -448,6 +454,7 @@ it('holds a budget warning for explicit online approval and preserves the UUID w
   const original = { ...expense(), precondition: { display: {
     tripName: 'Coast', memberNames: { 'member-a': 'Asha' },
   } } };
+  original.payload = { ...(original.payload as Record<string, unknown>), note: 'Advance for the reservation' };
   const f = fixture([original]);
   f.post.mockResolvedValueOnce({ requires_confirmation: true, warning: '12 INR over budget',
     budget_overage: 12, currency: 'INR' });

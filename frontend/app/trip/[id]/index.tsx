@@ -37,6 +37,8 @@ import { memberDisplayNames, familyMemberDisplayNames } from '../../../src/displ
 import { billLabel } from '../../../src/bill';
 import { sortExpenseRowsDesc } from '../../../src/expenseSort';
 import { matchesExpenseDescription } from '../../../src/expenseSearch';
+import { ExpenseNoteText } from '../../../src/ExpenseNoteField';
+import { normalizeExpenseNote } from '../../../src/expenseNote';
 import ExpenseSearchScreen, { type ExpenseSearchScreenRef } from '../../../src/ExpenseSearchScreen';
 import { hasShareBreakdown, shareVerbs, type ExpenseShares } from '../../../src/expenseShares';
 import { tripTabFromParam, type TripTabKey } from '../../../src/tripTabs';
@@ -66,7 +68,7 @@ import {
 
 type Member = { id: string; name: string; kind: 'individual' | 'family'; family_members: string[]; family_member_ids?: string[] | null; family_member_emails?: (string | null)[] | null; family_member_user_ids?: (string | null)[] | null; family_member_mobile_numbers?: (string | null)[] | null; user_id?: string | null; email?: string | null; mobile_number?: string | null };
 type Trip = { id: string; name: string; code: string; start_date?: string; end_date?: string; travel_date?: string; budget?: number | null; currency: string; owner_id: string; admin_ids: string[]; user_ids: string[]; members: Member[]; expense_settlement_activation_version?: number; financial_write_guard_version?: number };
-type Expense = { id: string; amount: number; currency?: string; original_amount?: string | number | null; original_currency?: string | null; category: string; description?: string; date: string; time?: string | null; created_at?: string | null; paid_by_member_id: string; split_member_ids: string[]; created_by?: string | null; has_receipt?: boolean; receipt_id?: string; shares?: ExpenseShares };
+type Expense = { id: string; amount: number; currency?: string; original_amount?: string | number | null; original_currency?: string | null; category: string; description?: string; note?: string | null; date: string; time?: string | null; created_at?: string | null; paid_by_member_id: string; split_member_ids: string[]; created_by?: string | null; has_receipt?: boolean; receipt_id?: string; shares?: ExpenseShares };
 type Balances = { net: Record<string, number>; transfers: { from_member_id: string; to_member_id: string; amount: number }[]; members: Member[]; currency: string; settlement_projection?: SettlementProjection; per_person: { member_id: string; member_name: string; kind: string; people_count: number; net_total: number; net_per_person: number; family_members: string[]; members?: { id: string; name: string; net: number }[] }[] };
 
 type TabKey = TripTabKey;
@@ -658,11 +660,12 @@ export default function TripDetail() {
           : typeof payload.currency === 'string' ? payload.currency : trip.currency;
         const foreignCurrency = pendingCurrency !== trip.currency;
         const status = pendingStatusLabel(item);
+        const pendingNote = normalizeExpenseNote(payload.note);
         return (
           <Card key={item.clientMutationId}
             onPress={() => router.push(
               `/trip/${id}/pending-expense?mutationId=${encodeURIComponent(item.clientMutationId)}` as Href)}
-            accessibilityLabel={`${pendingDisplay(item, trip).actionLabel('Review')}. ${status}. Saved on this device; confirmed totals unchanged.`}
+            accessibilityLabel={`${pendingDisplay(item, trip).actionLabel('Review')}. ${status}. Saved on this device; confirmed totals unchanged.${pendingNote ? ` Note. ${pendingNote}` : ''}`}
             testID={`pending-expense-item-${item.clientMutationId}`}>
             <View style={styles.expenseCardContent}>
               <CategoryBadge name={String(payload.category)} />
@@ -684,6 +687,7 @@ export default function TripDetail() {
                   label="Pending transaction amount" color={amount < 0 ? colors.success : colors.textMain} />
               </View>
             </View>
+            <ExpenseNoteText value={pendingNote} testID={`pending-expense-note-${item.clientMutationId}`} />
           </Card>
         );
         }
@@ -743,6 +747,7 @@ export default function TripDetail() {
               )}
             </View>
           </Pressable>
+          <ExpenseNoteText value={e.note} testID={`expense-note-${e.id}`} />
           {/* DISPLAY-only "Split details": payer fronted the money; participants owe computed
               shares (negative amounts read as credits via the minus sign). Its own touchable
               so tapping it toggles instead of navigating to the edit screen. */}

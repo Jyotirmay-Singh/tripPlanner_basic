@@ -47,6 +47,11 @@ from services.trip_activity import activity_timestamp, touch_trip_activity_safel
 
 router = APIRouter()
 
+_EXPENSE_CREATE_AUDIT_FIELDS = {
+    "amount", "currency", "category", "description", "note", "date", "time",
+    "paid_by_member_id", "split_member_ids", "split_mode",
+}
+
 
 def _write_changed(result) -> bool:
     count = getattr(result, "modified_count", None)
@@ -262,10 +267,7 @@ async def _create_retryable_expense(trip_id, body, user, doc, converted, force,
         await record_admin_action(
             user, "expense.created", trip=live_trip, resource_type="expense",
             resource_id=doc["id"],
-            changed_fields=(
-                "amount", "currency", "category", "description", "date", "time",
-                "paid_by_member_id", "split_member_ids", "split_mode",
-            ),
+            changed_fields=_EXPENSE_CREATE_AUDIT_FIELDS & doc.keys(),
             event_id=f"expense.created:{doc['id']}", session=session,
         )
         actor = resolve_chat_sender(live_trip, user["id"])
@@ -375,6 +377,8 @@ async def add_expense(trip_id: str, body: ExpenseIn, background_tasks: Backgroun
         # POST /trips/{id}/expenses/{eid}/receipt after the expense is created, which sets receipt_id.
         "created_by": user["id"], "created_at": created_at,
     }
+    if body.note is not None:
+        doc["note"] = body.note
     doc.update(converted["metadata"])
     doc["conversion_history"] = [converted["history"]]
     if fingerprint is not None:
@@ -411,10 +415,7 @@ async def add_expense(trip_id: str, body: ExpenseIn, background_tasks: Backgroun
     )
     await record_admin_action(
         user, "expense.created", trip=trip, resource_type="expense", resource_id=eid,
-        changed_fields=(
-            "amount", "currency", "category", "description", "date", "time",
-            "paid_by_member_id", "split_member_ids", "split_mode",
-        ),
+        changed_fields=_EXPENSE_CREATE_AUDIT_FIELDS & doc.keys(),
     )
     actor = resolve_chat_sender(trip, user["id"])
     actor_name = actor.get("sender_name") if actor else None
@@ -505,6 +506,8 @@ async def update_expense(trip_id: str, expense_id: str, body: CorrectionCreate |
     force = bool(raw.pop("force", False))
     if not raw:
         return serialize_bson(expense)
+    if raw.keys() == {"note"}:
+        return await _persist_expense_update(trip, expense_id, user, raw)
 
     trip_currency = trip.get("currency", "INR")
     stored_source_amount = stored_original_amount(expense)
@@ -721,9 +724,21 @@ async def update_expense(trip_id: str, expense_id: str, body: CorrectionCreate |
 
     if not updates and history is None:
         return serialize_bson(expense)
-    query = _conversion_write_filter(
+    conversion_filter = _conversion_write_filter(
         trip_id, expense_id, expense, current_version
-    ) if conversion_write else {"id": expense_id, "trip_id": trip_id}
+    ) if conversion_write else None
+    return await _persist_expense_update(
+        trip, expense_id, user, updates, conversion_filter=conversion_filter,
+        history=history, normalizations=normalizations,
+    )
+
+
+async def _persist_expense_update(
+    trip, expense_id, user, updates, *, conversion_filter=None, history=None, normalizations=(),
+):
+    trip_id = trip["id"]
+    conversion_write = conversion_filter is not None
+    query = conversion_filter if conversion_write else {"id": expense_id, "trip_id": trip_id}
     mutation = {"$set": updates}
     if history is not None:
         mutation["$push"] = {"conversion_history": history}
