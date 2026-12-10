@@ -1,7 +1,7 @@
 /* eslint-disable import/first, @typescript-eslint/no-require-imports */
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { Linking, Share, StyleSheet } from 'react-native';
+import { Linking, StyleSheet } from 'react-native';
 import { COMPONENT_SIZE, FONTS, RADIUS, SPACING } from '../../theme';
 
 const mockRouterPush = jest.fn();
@@ -10,7 +10,6 @@ const mockRefreshRuntimeConfig = jest.fn();
 const mockToastShow = jest.fn();
 const mockSetStringAsync = jest.fn().mockResolvedValue(true);
 const mockListPendingExpenses = jest.fn().mockResolvedValue([]);
-let mockInviteLinksEnabled = false;
 let mockRole: 'owner' | 'admin' | 'member' | null = null;
 let mockUser: any = { id: 'u1', email: 'member@gmail.com', is_super_admin: false };
 let mockSearchParams = { id: 't1' };
@@ -39,7 +38,6 @@ jest.mock('../../offlineExpenses', () => ({
 }));
 jest.mock('../../AuthContext', () => ({ useAuth: () => ({
   user: mockUser,
-  inviteLinksEnabled: mockInviteLinksEnabled,
   refreshRuntimeConfig: mockRefreshRuntimeConfig,
 }) }));
 jest.mock('../../ThemeContext', () => ({
@@ -91,7 +89,7 @@ jest.mock('../../ConfirmModal', () => {
 });
 jest.mock('../../TripChat', () => {
   const R = require('react');
-  return { __esModule: true, default: (props: any) => R.createElement('TripChat', props) };
+  return { __esModule: true, default: (props: any) => R.createElement('TripChat', props, props.header) };
 });
 jest.mock('../../useTripChat', () => ({
   useTripChat: () => ({
@@ -118,6 +116,7 @@ jest.mock('../../ui', () => {
     ResponsiveAmountText: stub('ResponsiveAmountText'),
     SkeletonCard: stub('SkeletonCard'),
     ActionSheet: stub('ActionSheet'),
+    Sheet: stub('Sheet'),
     useToast: () => ({ show: mockToastShow }),
   };
 });
@@ -154,12 +153,6 @@ const BASE_TRIP = {
   user_ids: ['u1'],
   members: [INDIVIDUAL],
 };
-const APK_DOWNLOAD_URL = 'https://tripsplitter-web.vercel.app/download/android';
-const CODE_FALLBACK_MESSAGE = 'You have been invited to join the group "Lakshadweep" on Splitora.\n\n'
-  + 'Group code: UCK3RZ\n'
-  + 'Enter this code in Splitora to join the group.\n\n'
-  + 'Download the latest Splitora APK for Android:\n'
-  + APK_DOWNLOAD_URL;
 
 type Fixture = {
   trip?: Record<string, unknown>;
@@ -249,7 +242,6 @@ beforeEach(() => {
   mockSetStringAsync.mockResolvedValue(true);
   mockListPendingExpenses.mockReset();
   mockListPendingExpenses.mockResolvedValue([]);
-  mockInviteLinksEnabled = false;
   mockRole = null;
   mockUser = { id: 'u1', email: 'member@gmail.com', is_super_admin: false };
   mockSearchParams = { id: 't1' };
@@ -724,7 +716,8 @@ describe('Trip identity header', () => {
 
     const share = hostByTestID(header, 'TouchableOpacity', 'trip-share')
       ?? header.findAll((node: any) => node.props.testID === 'trip-share').at(-1);
-    expect(share.props.accessibilityLabel).toBe(`Share group code ${longCode}`);
+    expect(share.props.accessibilityLabel).toBe('Group invite options');
+    expect(share.props.accessibilityHint).toContain(longCode);
     expect(StyleSheet.flatten(share.props.style)).toEqual(expect.objectContaining({
       minHeight: COMPONENT_SIZE.minTouchTarget,
       maxWidth: '100%',
@@ -741,119 +734,31 @@ describe('Trip identity header', () => {
     expect(hostByTestID(renderer.root, 'Card', 'trip-budget-used-card')).toBeTruthy();
   });
 
-  it.each([
-    undefined,
-    { nativeEvent: { target: 1, timestamp: 123 } },
-  ])('shares a secure URL for a regular trip member (press event: %p)', async (pressEvent) => {
-    mockInviteLinksEnabled = true;
+  it.each(['summary', 'expenses', 'balances', 'members', 'chat'])('opens invite options from the %s header', async tab => {
     mockRole = 'member';
     mockRefreshRuntimeConfig.mockResolvedValue({ inviteLinksEnabled: true });
     const url = `https://tripsplitter-web.vercel.app/invite/${'a'.repeat(43)}`;
     mockGetTripInviteLink.mockResolvedValue({ url });
-    const nativeShare = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
     const renderer = await mountTrip();
-    const share = renderer.root.findAll((node: any) => (
-      node.props.testID === 'trip-share' && typeof node.props.onPress === 'function'
-    ))[0];
+    act(() => renderer.root.findByType('SegmentedControl' as any).props.onChange(tab));
 
-    await act(async () => { await share.props.onPress(pressEvent); });
+    expect(hostsByTestID(renderer.root, 'trip-share')).toHaveLength(1);
+    expect(hostsByTestID(renderer.root, 'trip-invite-link')).toHaveLength(0);
+    expect(hostsByTestID(renderer.root, 'invite-copy-link')).toHaveLength(0);
+    expect(mockGetTripInviteLink).not.toHaveBeenCalled();
+    if (tab === 'members') {
+      expect(hostByTestID(renderer.root, 'MembershipCard', 'trip-membership-card-stub')).toBeDefined();
+    }
 
-    expect(mockRefreshRuntimeConfig).toHaveBeenCalledTimes(1);
+    await act(async () => interactiveByTestID(renderer.root, 'trip-share').props.onPress({ nativeEvent: { target: 1 } }));
+    expect(hostByTestID(renderer.root, 'Sheet', 'trip-invite-options')?.props.title).toBe('Group invite options');
+    expect(hostsByTestID(renderer.root, 'invite-copy-link')).toHaveLength(1);
+    expect(hostsByTestID(renderer.root, 'invite-share-link')).toHaveLength(1);
     expect(mockGetTripInviteLink).toHaveBeenCalledWith('t1');
-    expect(nativeShare).toHaveBeenCalledWith({
-      message: 'You have been invited to join the group "Lakshadweep" on Splitora.\n\n'
-        + `Open the invitation link:\n${url}\n\n`
-        + 'Group code: UCK3RZ\n'
-        + 'You can also enter this code in Splitora to join manually.\n\n'
-        + 'Download the latest Splitora APK for Android:\n'
-        + APK_DOWNLOAD_URL,
-    });
-    nativeShare.mockRestore();
-  });
 
-  it('falls back to the trip code if the stable link cannot be loaded', async () => {
-    mockInviteLinksEnabled = true;
-    mockRole = 'member';
-    mockRefreshRuntimeConfig.mockResolvedValue({ inviteLinksEnabled: true });
-    mockGetTripInviteLink.mockRejectedValue(new Error('offline'));
-    const nativeShare = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
-    const renderer = await mountTrip();
-    const share = renderer.root.findAll((node: any) => (
-      node.props.testID === 'trip-share' && typeof node.props.onPress === 'function'
-    ))[0];
-
-    await act(async () => { await share.props.onPress(); });
-
-    expect(mockGetTripInviteLink).toHaveBeenCalledTimes(1);
-    expect(nativeShare).toHaveBeenCalledTimes(1);
-    expect(nativeShare).toHaveBeenCalledWith({ message: CODE_FALLBACK_MESSAGE });
-    expect(mockToastShow).toHaveBeenCalledWith(
-      'Could not load the group link: offline. Sharing the group code instead.',
-      'error',
-    );
-    nativeShare.mockRestore();
-  });
-
-  it('uses the code and Android APK fallback while secure links are disabled', async () => {
-    mockRole = 'member';
-    mockRefreshRuntimeConfig.mockResolvedValue({ inviteLinksEnabled: false });
-    const nativeShare = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
-    const renderer = await mountTrip();
-    const share = renderer.root.findAll((node: any) => (
-      node.props.testID === 'trip-share' && typeof node.props.onPress === 'function'
-    ))[0];
-
-    await act(async () => { await share.props.onPress(); });
-
-    expect(mockGetTripInviteLink).not.toHaveBeenCalled();
-    expect(nativeShare).toHaveBeenCalledWith({ message: CODE_FALLBACK_MESSAGE });
-    expect(mockToastShow).toHaveBeenCalledWith(
-      'Secure invite links are not live yet. Sharing the group code instead.',
-      'info',
-    );
-    nativeShare.mockRestore();
-  });
-
-  it('clearly falls back to the trip code if runtime config is offline', async () => {
-    mockRole = 'member';
-    mockRefreshRuntimeConfig.mockRejectedValue(new Error('offline'));
-    const nativeShare = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
-    const renderer = await mountTrip();
-    const share = renderer.root.findAll((node: any) => (
-      node.props.testID === 'trip-share' && typeof node.props.onPress === 'function'
-    ))[0];
-
-    await act(async () => { await share.props.onPress(); });
-
-    expect(mockGetTripInviteLink).not.toHaveBeenCalled();
-    expect(nativeShare).toHaveBeenCalledWith({
-      message: CODE_FALLBACK_MESSAGE,
-    });
-    expect(mockToastShow).toHaveBeenCalledWith(
-      'Could not check secure-link availability. Sharing the group code instead.',
-      'error',
-    );
-    nativeShare.mockRestore();
-  });
-
-  it('does not open a fallback share when the secure share sheet is cancelled', async () => {
-    mockInviteLinksEnabled = true;
-    mockRole = 'member';
-    mockRefreshRuntimeConfig.mockResolvedValue({ inviteLinksEnabled: true });
-    const url = `https://tripsplitter-web.vercel.app/invite/${'c'.repeat(43)}`;
-    mockGetTripInviteLink.mockResolvedValue({ url });
-    const nativeShare = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.dismissedAction });
-    const renderer = await mountTrip();
-    const share = renderer.root.findAll((node: any) => (
-      node.props.testID === 'trip-share' && typeof node.props.onPress === 'function'
-    ))[0];
-
-    await act(async () => { await share.props.onPress(); });
-
-    expect(nativeShare).toHaveBeenCalledTimes(1);
-    expect(nativeShare.mock.calls[0][0].message).toContain(url);
-    expect(mockToastShow).not.toHaveBeenCalled();
-    nativeShare.mockRestore();
+    act(() => interactiveByTestID(renderer.root, 'invite-cancel').props.onPress());
+    expect(hostsByTestID(renderer.root, 'trip-invite-options')).toHaveLength(0);
+    act(() => renderer.unmount());
   });
 
   it('keeps action behavior, scrollable tabs, and 48 dp icon actions intact', async () => {
@@ -1128,6 +1033,17 @@ describe('account and group isolation', () => {
     act(() => { void refreshTrip(renderer); renderer.unmount(); });
     await act(async () => unmounted.reject(new Error('after unmount')));
     expect(mockToastShow).not.toHaveBeenCalled();
+  });
+
+  it('keeps the invite pill unavailable for cached groups', async () => {
+    loader.mockResolvedValue(scopedBundle('t1', groupA, 'cache'));
+    const renderer = await mountTrip();
+    const pill = interactiveByTestID(renderer.root, 'trip-share');
+    expect(pill.props.disabled).toBe(true);
+    act(() => pill.props.onPress());
+    expect(hostsByTestID(renderer.root, 'trip-invite-options')).toHaveLength(0);
+    expect(mockRefreshRuntimeConfig).not.toHaveBeenCalled();
+    act(() => renderer.unmount());
   });
 
   it('keeps the whole-trip category chart when description search or trend period changes', async () => {

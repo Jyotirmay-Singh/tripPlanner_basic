@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, View, ScrollView, TouchableOpacity, StyleSheet, RefreshControl,
-  Share, Image, Linking, Platform, Pressable,
+  View, ScrollView, TouchableOpacity, StyleSheet, RefreshControl,
+  Image, Linking, Platform, Pressable,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useLocalSearchParams, useRouter, type Href } from 'expo-router';
-import { api, getToken, getTripInviteLink, receiptUrl } from '../../../src/api';
+import { api, getToken, receiptUrl } from '../../../src/api';
 import { failedRead, loadTripReadBundle, readFailureTitle, type CompleteTrip, type ReadResult } from '../../../src/offlineReads';
 import OfflineReadStatus from '../../../src/OfflineReadStatus';
 import { listPendingExpenses, pendingStatusLabel, type PendingExpense } from '../../../src/offlineExpenses';
@@ -27,11 +27,6 @@ import ReceiptViewer from '../../../src/ReceiptViewer';
 import ReportContentSheet from '../../../src/ReportContentSheet';
 import ConfirmModal from '../../../src/ConfirmModal';
 import { canModifyExpense, roleOf, canEditTripSettings, canManageMembers, canDeleteTrip } from '../../../src/permissions';
-import {
-  canShareSecureInvite,
-  tripCodeShareMessage,
-  tripInviteShareMessage,
-} from '../../../src/inviteSharing';
 import { compositionLabel } from '../../../src/composition';
 import { memberDisplayNames, familyMemberDisplayNames } from '../../../src/displayNames';
 import { billLabel } from '../../../src/bill';
@@ -55,7 +50,7 @@ import TripChat from '../../../src/TripChat';
 import { resolveOptimisticSender, unreadBadge } from '../../../src/chat';
 import { useTripChat } from '../../../src/useTripChat';
 import JoinRequestsPanel from '../../../src/JoinRequestsPanel';
-import InviteLinksPanel from '../../../src/InviteLinksPanel';
+import InviteLinkSheet from '../../../src/InviteLinkSheet';
 import MembershipCard from '../../../src/MembershipCard';
 import { normalizedTripDeletionName } from '../../../src/departure';
 import FinancialReviewSheet from '../../../src/FinancialReviewSheet';
@@ -116,15 +111,12 @@ const TABS: { value: TabKey; label: string }[] = [
 
 type TripIdentityHeaderProps = {
   trip: Pick<Trip, 'name' | 'code' | 'start_date' | 'end_date' | 'travel_date' | 'members'>;
-  onShare: () => void;
-  sharing?: boolean;
-  secureInvite?: boolean;
-  shareDisabled?: boolean;
+  onOpenInvite: () => void;
+  inviteDisabled: boolean;
 };
 
 /** Identity-only hero. Financial context belongs to BudgetUsageCard in the Summary tab. */
-function TripIdentityHeader({ trip, onShare, sharing = false, secureInvite = false,
-  shareDisabled = false }: TripIdentityHeaderProps) {
+function TripIdentityHeader({ trip, onOpenInvite, inviteDisabled }: TripIdentityHeaderProps) {
   const { colors } = useTheme();
 
   return (
@@ -136,18 +128,15 @@ function TripIdentityHeader({ trip, onShare, sharing = false, secureInvite = fal
           </T>
           <TouchableOpacity
             testID="trip-share"
-            onPress={() => onShare()}
-            disabled={sharing || shareDisabled}
+            onPress={onOpenInvite}
+            disabled={inviteDisabled}
             accessibilityRole="button"
-            accessibilityLabel={secureInvite
-              ? `Share secure invitation to ${trip.name}`
-              : `Share group code ${trip.code}`}
-            accessibilityHint="Opens sharing options for this group"
+            accessibilityState={{ disabled: inviteDisabled }}
+            accessibilityLabel="Group invite options"
+            accessibilityHint={`Opens sharing options for group code ${trip.code}`}
             style={[styles.codeChip, { backgroundColor: colors.overlayOnPrimary }]}
           >
-            {sharing
-              ? <ActivityIndicator size="small" color={colors.primaryText} />
-              : <Icon name="share" size={14} color={colors.primaryText} />}
+            <Icon name="share" size={14} color={colors.primaryText} />
             <T color={colors.primaryText} style={styles.codeText}>{trip.code}</T>
           </TouchableOpacity>
         </View>
@@ -256,7 +245,7 @@ export default function TripDetail() {
   }>();
   const { colors } = useTheme();
   const {
-    user, sessionMode, chatCapability, handleAuthenticationRequired, inviteLinksEnabled, refreshRuntimeConfig,
+    user, sessionMode, chatCapability, handleAuthenticationRequired, refreshRuntimeConfig,
   } = useAuth();
   const router = useRouter();
   const toast = useToast();
@@ -328,7 +317,7 @@ export default function TripDetail() {
   }>(null);
   const [deleteTripName, setDeleteTripName] = useState('');
   const [financialReview, setFinancialReview] = useState<ReviewRequest | null>(null);
-  const [sharingInvite, setSharingInvite] = useState(false);
+  const [inviteSheetScope, setInviteSheetScope] = useState<{ tripId: string; userId: string | undefined } | null>(null);
   const [mobileContact, setMobileContact] = useState<null | {
     number: string;
     name: string;
@@ -414,51 +403,6 @@ export default function TripDetail() {
     capability: chatCapability,
     onAuthenticationRequired: handleAuthenticationRequired,
   });
-
-  const canCreateSecureInvite = !!trip
-    && !offlineView && canShareSecureInvite(trip, user?.id, inviteLinksEnabled, isApplicationAdmin);
-
-  const shareCode = async (knownInviteUrl?: string) => {
-    if (!trip) return;
-    if (sharingInvite) return;
-    setSharingInvite(true);
-    try {
-      let freshInviteLinksEnabled = false;
-      try {
-        const config = await refreshRuntimeConfig();
-        freshInviteLinksEnabled = config.inviteLinksEnabled;
-      } catch {
-        toast.show(
-          'Could not check secure-link availability. Sharing the group code instead.',
-          'error',
-        );
-        await Share.share({ message: tripCodeShareMessage(trip.name, trip.code) });
-        return;
-      }
-
-      if (!canShareSecureInvite(trip, user?.id, freshInviteLinksEnabled, isApplicationAdmin)) {
-        if (!freshInviteLinksEnabled) {
-          toast.show('Secure invite links are not live yet. Sharing the group code instead.', 'info');
-        }
-        await Share.share({ message: tripCodeShareMessage(trip.name, trip.code) });
-        return;
-      }
-
-      const invite = knownInviteUrl ? { url: knownInviteUrl } : await getTripInviteLink(trip.id);
-      await Share.share({
-        message: tripInviteShareMessage(trip.name, trip.code, invite.url),
-      });
-    } catch (error: any) {
-      toast.show(
-        `Could not load the group link${error.message ? `: ${error.message}` : ''}. `
-          + 'Sharing the group code instead.',
-        'error',
-      );
-      await Share.share({ message: tripCodeShareMessage(trip.name, trip.code) });
-    } finally {
-      setSharingInvite(false);
-    }
-  };
 
   const onDelete = () => {
     if (!trip) return;
@@ -564,10 +508,10 @@ export default function TripDetail() {
     <>
       <TripIdentityHeader
         trip={trip}
-        onShare={shareCode}
-        sharing={sharingInvite}
-        secureInvite={canCreateSecureInvite}
-        shareDisabled={offlineView}
+        onOpenInvite={() => {
+          if (!offlineView) setInviteSheetScope({ tripId: trip.id, userId: user?.id });
+        }}
+        inviteDisabled={offlineView}
       />
 
       {read ? <OfflineReadStatus result={read} onRetry={load} /> : null}
@@ -615,6 +559,17 @@ export default function TripDetail() {
       <SegmentedControl segments={tripTabs} value={tab} onChange={setTab} layout="scrollable" testIDPrefix="trip-tab" />
     </>
   );
+
+  const inviteSheet = !offlineView && inviteSheetScope?.tripId === trip.id && inviteSheetScope.userId === user?.id ? (
+    <InviteLinkSheet
+      trip={trip}
+      userId={user?.id}
+      isApplicationAdmin={isApplicationAdmin}
+      canReset={meCanManageMembers}
+      refreshRuntimeConfig={refreshRuntimeConfig}
+      onClose={() => setInviteSheetScope(current => current === inviteSheetScope ? null : current)}
+    />
+  ) : null;
 
   const tripConfirmModal = (
     <ConfirmModal
@@ -828,6 +783,7 @@ export default function TripDetail() {
           focusMessageId={notificationMessageId}
         />
         {tripConfirmModal}
+        {inviteSheet}
       </SafeAreaView>
     );
   }
@@ -1123,13 +1079,6 @@ export default function TripDetail() {
                 </T>
               ) : null}
               {!offlineView ? <MembershipCard tripId={trip.id} /> : null}
-              {canCreateSecureInvite ? (
-                <InviteLinksPanel
-                  tripId={trip.id}
-                  canReset={meCanManageMembers}
-                  onShare={shareCode}
-                />
-              ) : null}
               {meCanManageMembers && !offlineView ? (
                 <JoinRequestsPanel tripId={trip.id} onRosterChanged={load} />
               ) : null}
@@ -1314,6 +1263,7 @@ export default function TripDetail() {
       />
 
       {tripConfirmModal}
+      {inviteSheet}
       {settlementExpenseId && user?.id && expenses.find(e => e.id === settlementExpenseId) && (
         <ExpenseSettlementSheet key={`${user.id}:${id}:${settlementExpenseId}`} expense={expenses.find(e => e.id === settlementExpenseId)!}
           trip={trip} accountId={user.id} sessionMode={sessionMode ?? 'online'}

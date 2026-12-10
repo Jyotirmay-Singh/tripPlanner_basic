@@ -198,10 +198,11 @@ Settled groups remain tappable and can still be opened normally.
 3. Tap **Create group**. You're taken to the group page; a unique **6-character group code** is generated (e.g. `AX27R9`).
 
 ### 3.2 Share & let others join
-- Every group has one private invitation link. Any linked group member can copy it under
-  **Members → Group invite link** or share it through WhatsApp, email, or another share target. The
-  message includes the link, permanent six-character code, and Android-only APK download URL.
-  Owners/admins can reset the link when needed; the previous link then stops working immediately.
+- Every group has one private invitation link. Tap the six-character code at the top of the group
+  page, then choose **Copy link** or **Share link**. The share message includes the link, permanent
+  group code, and Android APK download URL. When secure links are unavailable, choose **Share group code**.
+- Owners and admins can choose **Reset link** in the same menu. After confirmation, the previous link
+  stops working immediately and existing members keep their access.
 - On Android, the link opens the Join wizard directly when Splitora is installed. Without the
   app, it stays on a branded page with **Open Splitora**, **Download Android APK**, and
   **Continue on web**. The APK downloads only after a manual tap. After installing it, return to the

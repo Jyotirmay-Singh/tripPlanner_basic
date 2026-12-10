@@ -14,8 +14,9 @@ their existing 90-day audit window ends.
 
 ## User flow
 
-1. A trip member taps the trip code to share, or uses **Members → Trip invite link** to copy or share
-   the same link.
+1. A group member taps the code in the group header and chooses **Copy link** or **Share link**.
+   Owners and admins can also choose **Reset link** there. When secure links are unavailable, the
+   menu offers **Share group code**.
 2. Android verifies the host through `/.well-known/assetlinks.json`.
 3. If the app is installed, the link opens `/invite/<token>` in package `com.tripsplitter.app`, then
    routes an authenticated user directly to the existing identity-aware Join wizard.
