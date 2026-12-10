@@ -108,10 +108,16 @@ export default function DebtSimplificationSetting({
       testID={`${testIDPrefix}-debt-confirm`}
       actions={[
         { label: 'Keep enabled', variant: 'cancel', onPress: () => setConfirmDisable(false), testID: `${testIDPrefix}-debt-keep` },
-        { label: 'Turn off', variant: 'primary', testID: `${testIDPrefix}-debt-disable`, onPress: () => {
-          if (!readOnly) onChange(false);
-          setConfirmDisable(false);
-        } },
+        {
+          label: 'Turn off',
+          labelStyle: styles.turnOffLabel,
+          variant: 'primary',
+          testID: `${testIDPrefix}-debt-disable`,
+          onPress: () => {
+            if (!readOnly) onChange(false);
+            setConfirmDisable(false);
+          },
+        },
       ]}
     />
   </>;
@@ -119,6 +125,7 @@ export default function DebtSimplificationSetting({
 
 const styles = StyleSheet.create({
   emphasis: { fontFamily: FONTS.bodyBold },
+  turnOffLabel: { alignSelf: 'stretch', textAlign: 'center' },
   card: { padding: SPACING.sm, gap: SPACING.xs },
   copy: { flex: 1, minWidth: 0, minHeight: COMPONENT_SIZE.minTouchTarget, justifyContent: 'center', gap: SPACING.xs },
   heading: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xs },

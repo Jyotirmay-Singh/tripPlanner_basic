@@ -1,7 +1,7 @@
 /* eslint-disable import/first, @typescript-eslint/no-require-imports */
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { Switch } from 'react-native';
+import { StyleSheet, Switch, Text } from 'react-native';
 
 const mockApi = jest.fn();
 const mockReplace = jest.fn();
@@ -13,13 +13,8 @@ jest.mock('../../AuthContext', () => ({ useAuth: () => ({ user: { id: 'owner', n
 jest.mock('../../ThemeContext', () => ({
   useTheme: () => ({ colors: require('../../theme').COLORS.light, mode: 'light' }),
 }));
-jest.mock('../../T', () => ({
-  __esModule: true,
-  default: (props: any) => require('react').createElement('T', props, props.children),
-}));
-jest.mock('../../ConfirmModal', () => ({
-  __esModule: true,
-  default: (props: any) => require('react').createElement('ConfirmModal', props),
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
 }));
 jest.mock('../../ui', () => {
   const R = require('react');
@@ -33,10 +28,11 @@ jest.mock('../../ui', () => {
 });
 
 import CreateTrip from '../../../app/create-trip';
+import ConfirmModal from '../../ConfirmModal';
 
 let renderer: any;
 const toggle = () => renderer.root.findByType(Switch);
-const confirmation = () => renderer.root.findByType('ConfirmModal' as any);
+const confirmation = () => renderer.root.findByType(ConfirmModal);
 const submit = () => renderer.root.findByType('Button' as any);
 const input = (id: string) => renderer.root.findAllByType('Input' as any)
   .find((node: any) => node.props.testID === id)!;
@@ -86,6 +82,15 @@ it('keeps simplification on when the turn-off confirmation is cancelled', async 
   act(() => confirmation().props.actions[0].onPress());
   expect(toggle().props.value).toBe(true);
   expect(mockApi).not.toHaveBeenCalled();
+});
+
+it('lets the Turn off label use the available button width', async () => {
+  await mount();
+  act(() => toggle().props.onValueChange(false));
+
+  const label = confirmation().find(({ type, props }: { type: unknown; props: { children?: React.ReactNode } }) =>
+    type === Text && props.children === 'Turn off');
+  expect(StyleSheet.flatten(label.props.style)).toMatchObject({ alignSelf: 'stretch', textAlign: 'center' });
 });
 
 it('submits direct repayment only after confirmation and Create group', async () => {

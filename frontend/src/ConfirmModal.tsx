@@ -1,5 +1,7 @@
 import React from 'react';
-import { Modal, View, TouchableOpacity, StyleSheet, Pressable, TextInput } from 'react-native';
+import {
+  Modal, View, TouchableOpacity, StyleSheet, Pressable, TextInput, type StyleProp, type TextStyle,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from './ThemeContext';
 import { SPACING, RADIUS } from './theme';
@@ -7,6 +9,7 @@ import T from './T';
 
 export type ConfirmAction = {
   label: string;
+  labelStyle?: StyleProp<TextStyle>;
   onPress: () => void;
   variant?: 'primary' | 'default' | 'cancel' | 'destructive';
   testID?: string;
@@ -109,7 +112,7 @@ export default function ConfirmModal({
                 accessibilityRole="button"
                 accessibilityState={{ disabled: !!a.disabled }}
                 style={[styles.btn, btnStyle(a.variant), a.disabled && styles.disabled]}>
-                <T color={btnTextColor(a.variant)} style={{ fontWeight: '700' }}>{a.label}</T>
+                <T color={btnTextColor(a.variant)} style={[{ fontWeight: '700' }, a.labelStyle]}>{a.label}</T>
               </TouchableOpacity>
             ))}
           </View>
