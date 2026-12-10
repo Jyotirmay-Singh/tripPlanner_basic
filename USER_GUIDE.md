@@ -130,7 +130,8 @@ APK retains its own capabilities until updated. Final Play acceptance remains pe
   records. Never send a password, UPI PIN or identity-document image by email.
 
 ### 1.7 Community safety
-- In a group, open **Chat → Community safety and blocked people** to manage blocked people.
+- When account review is enabled, open **Profile → Community safety** for guardian requests and
+  controls.
   **Privacy**, **Terms**, and **Support** are available from Profile and sign-in.
 - Saving an optional mobile number or UPI ID lets authorized group members use it for contact or
   payments. A value hidden by the previous policy stays private until you save it again.
@@ -726,9 +727,9 @@ claims the profile.
   not receive this owner-only power.
 - Removing a linked person from the group immediately removes their chat access. Their historical
   sender label remains understandable to the people who still have access.
-- Tap another person's message to **Report message**, **Report person** or **Block person in chat**. Blocking
-  hides messages between the two accounts in both directions and suppresses their chat notifications;
-  shared financial records remain available. Manage blocks in **Community safety**.
+- Tap another person's message to **Report message** or **Report person**. Group members with
+  chat access can see each other's messages. Previously filtered messages can appear when you reopen
+  Chat after blocking is retired.
 - The receipt viewer also offers **Report receipt**. The application administrator can remove message
   text, hide the reported receipt revision or suspend posting after review. Replaced receipts are
   identified separately so a new image is not mistaken for the reported one.

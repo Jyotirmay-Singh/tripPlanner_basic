@@ -16,7 +16,7 @@ from utils.common import gen_id, now_utc
 from utils.deps import get_current_user, _trip_or_404, _trip_owner_or_403
 from utils.permissions import is_super_admin
 from utils.security import decode_token, validate_session
-from services.community_safety import require_community_access, blocked_chat_users, chat_recipient_allowed
+from services.community_safety import require_community_access, chat_recipient_allowed
 
 router = APIRouter()
 
@@ -32,9 +32,8 @@ async def _chat_state(trip_id: str) -> dict:
 async def _broadcast(trip: dict, event: dict) -> None:
     # Re-read access before fan-out so a removal racing a message mutation cannot receive the event.
     current = await db.trips.find_one({"id": trip["id"]}, {"_id": 0, "user_ids": 1})
-    author = (event.get("data") or {}).get("sender_user_id")
     async def can_receive(user_id):
-        return await chat_recipient_allowed(db, user_id, author)
+        return await chat_recipient_allowed(db, user_id)
     await chat_connections.broadcast(
         trip["id"], event, (current or {}).get("user_ids", []), can_receive=can_receive,
     )
@@ -70,9 +69,6 @@ async def list_chat_messages(
     state = await _chat_state(trip_id)
     cleared = state.get("cleared_through_sequence", 0)
     query: dict = {"trip_id": trip_id, "sequence": {"$gt": cleared}}
-    blocked = await blocked_chat_users(db, user["id"])
-    if blocked:
-        query["sender_user_id"] = {"$nin": list(blocked)}
     direction = -1
     if before_sequence is not None:
         query["sequence"]["$lt"] = before_sequence
@@ -92,7 +88,7 @@ async def list_chat_messages(
         "has_more_before": has_more if direction == -1 else False,
         "has_more_after": has_more if direction == 1 else False,
         "cleared_through_sequence": cleared,
-        "blocked_user_ids": sorted(blocked),
+        "blocked_user_ids": [],  # Compatibility with older chat clients.
     }
 
 
@@ -278,7 +274,6 @@ async def delete_chat_message(
 async def chat_unread(trip_id: str, user=Depends(get_current_user)):
     await _trip_or_404(trip_id, user)
     await require_community_access(db, user, "chat")
-    blocked = await blocked_chat_users(db, user["id"])
     state = await _chat_state(trip_id)
     read = await db.chat_reads.find_one(
         {"trip_id": trip_id, "user_id": user["id"]}, {"_id": 0}
@@ -291,7 +286,7 @@ async def chat_unread(trip_id: str, user=Depends(get_current_user)):
         {
             "trip_id": trip_id,
             "sequence": {"$gt": floor},
-            "sender_user_id": {"$nin": [user["id"], *blocked]},
+            "sender_user_id": {"$ne": user["id"]},
             "deleted_at": None,
         }
     )
@@ -299,7 +294,6 @@ async def chat_unread(trip_id: str, user=Depends(get_current_user)):
         {
             "trip_id": trip_id,
             "sequence": {"$gt": state.get("cleared_through_sequence", 0)},
-            "sender_user_id": {"$nin": list(blocked)},
         },
         {"_id": 0, "sequence": 1},
         sort=[("sequence", -1)],

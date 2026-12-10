@@ -35,7 +35,6 @@ import {
 import type { TripChatController } from './useTripChat';
 import { ActionSheet, Button, Icon, IconButton, useToast, type SheetAction } from './ui';
 import { KeyboardAvoidingView, useAppKeyboardState } from './KeyboardController';
-import { api } from './api';
 import ReportContentSheet from './ReportContentSheet';
 import type { ReportTarget } from './communitySafety';
 
@@ -48,7 +47,6 @@ type Props = {
   canSend: boolean;
   focusMessageId?: string;
   tripId?: string;
-  onSafetySettings?: () => void;
 };
 
 type ConfirmState = { kind: 'message'; messageId: string } | { kind: 'history' } | null;
@@ -72,7 +70,6 @@ export default function TripChat({
   canSend,
   focusMessageId,
   tripId,
-  onSafetySettings,
 }: Props) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -109,7 +106,7 @@ export default function TripChat({
       case 'connecting': return 'Connecting to the group conversation.';
       case 'connected': return canModerateMessages
         ? 'You are connected in privileged admin mode. Group members can continue using this conversation normally.'
-        : 'Everyone linked to this group can join the conversation.';
+        : null;
       case 'reconnecting': return 'Connection interrupted. Messages remain available while chat reconnects.';
       case 'offline': return 'You are offline. Unsent messages stay on this device for retry.';
       case 'authentication_required': return 'Sign in again to continue using Group chat.';
@@ -117,9 +114,6 @@ export default function TripChat({
       case 'unavailable': return connection.reason === 'configuration'
         ? 'The connected server does not support this version of Group chat.'
         : 'The chat service could not be reached. You can try connecting again.';
-      default: return canModerateMessages
-        ? 'You are connected in privileged admin mode.'
-        : 'Everyone linked to this group can join the conversation.';
     }
   })();
   const composerNotice = !canSend
@@ -403,7 +397,7 @@ export default function TripChat({
               </Pressable>
             ) : null}
           </View>
-          <T variant="caption" muted>{connectionDescription}</T>
+          {connectionDescription ? <T variant="caption" muted>{connectionDescription}</T> : null}
         </View>
         {canManageHistory ? (
           <IconButton
@@ -579,7 +573,6 @@ export default function TripChat({
           {draft.length >= 1800 ? (
             <T variant="caption" muted style={{ textAlign: 'right', marginTop: 2 }}>{draft.length}/2000</T>
           ) : null}
-          {onSafetySettings ? <Button label="Community safety and blocked people" variant="ghost" onPress={onSafetySettings} /> : null}
           </View>
         </View>
       </View>
@@ -606,14 +599,6 @@ export default function TripChat({
             ...(selected.sender_user_id !== currentUserId ? [
               { label: 'Report person', icon: 'user', onPress: () => {
                 setReportTarget({ target_type: 'user', target_id: selected.sender_user_id }); setSelected(null);
-              } },
-              { label: 'Block person in chat', icon: 'shield', onPress: () => {
-                const target = selected.sender_user_id;
-                setSelected(null);
-                void api(`/trips/${tripId}/safety/blocks/${target}`, { method: 'PUT' })
-                  .then(() => controller.loadLatest())
-                  .then(() => toast.show('Person blocked in chat. Manage blocks in Community safety.', 'success'))
-                  .catch((error: any) => toast.show(error?.message || 'Blocking failed. Try again.', 'error'));
               } },
             ] : []),
           ] as SheetAction[] : []),

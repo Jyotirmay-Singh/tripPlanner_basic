@@ -272,12 +272,16 @@ def test_guardian_expiry_unverified_and_stale_consent(monkeypatch):
     asyncio.run(exercise())
 
 
-def test_bidirectional_block_filters_rest_unread_and_socket_fanout(monkeypatch):
+def test_retired_blocks_leave_history_unread_and_socket_delivery_available(monkeypatch):
     async def exercise():
         async with isolated(monkeypatch) as (db, http, manager):
+            legacy_block = {"user_id": "alice", "blocked_user_id": "bob", "name": "Bob"}
+            await db.community_blocks.insert_one({**legacy_block, "created_at": now_utc()})
+
             class Socket:
                 def __init__(self):
                     self.send_json, self.close = AsyncMock(), AsyncMock()
+
             alice, bob = Socket(), Socket()
             await manager.connect("group", "alice", alice)
             await manager.connect("group", "bob", bob)
@@ -285,20 +289,43 @@ def test_bidirectional_block_filters_rest_unread_and_socket_fanout(monkeypatch):
                 sent = await http.post("/api/trips/group/chat/messages", headers=bearer(user_id),
                                        json={"text": f"Message from {user_id}", "client_message_id": str(uuid4())})
                 assert sent.status_code == 200, sent.text
-            assert (await http.put("/api/trips/group/safety/blocks/bob", headers=bearer("alice"))).status_code == 200
-            for user_id, blocked in (("alice", "bob"), ("bob", "alice")):
-                page = (await http.get("/api/trips/group/chat/messages", headers=bearer(user_id))).json()
-                assert page["blocked_user_ids"] == [blocked]
-                assert all(message["sender_user_id"] == user_id for message in page["items"])
-                unread = await http.get("/api/trips/group/chat/unread", headers=bearer(user_id))
-                assert unread.status_code == 200 and unread.json()["count"] == 0
-            alice.send_json.reset_mock()
+            for user_id, socket in (("alice", alice), ("bob", bob)):
+                headers = bearer(user_id)
+                page = await http.get("/api/trips/group/chat/messages", headers=headers)
+                assert page.status_code == 200, page.text
+                assert page.json()["blocked_user_ids"] == []
+                assert [message["sender_user_id"] for message in page.json()["items"]] == ["alice", "bob"]
+                unread = await http.get("/api/trips/group/chat/unread", headers=headers)
+                assert unread.status_code == 200 and unread.json() == {"count": 1, "latest_sequence": 2}
+                assert [
+                    (event.args[0]["type"], event.args[0]["data"]["sender_user_id"])
+                    for event in socket.send_json.await_args_list
+                ] == [("message.created", "alice"), ("message.created", "bob")]
+
+            headers = bearer("alice")
+            for method, path in (
+                ("PUT", "/api/trips/group/safety/blocks/bob"),
+                ("DELETE", "/api/auth/me/safety/blocks/bob"),
+            ):
+                retired = await http.request(method, path, headers=headers)
+                assert retired.status_code == 410
+                assert "Update Splitora" in retired.json()["detail"]
+            settings = await http.get("/api/auth/me/safety", headers=headers)
+            assert settings.status_code == 200 and settings.json()["blocks"] == []
+            assert await db.community_blocks.count_documents(legacy_block) == 1
+
+            await db.users.update_one({"id": "bob"}, {"$set": {"ugc_suspended_at": now_utc()}})
+            denied = await http.get("/api/trips/group/chat/messages", headers=bearer("bob"))
+            assert denied.status_code == 403
+            assert denied.json()["detail"]["code"] == "community_suspended"
             bob.send_json.reset_mock()
-            await http.post("/api/trips/group/chat/messages", headers=bearer("alice"),
-                            json={"text": "Blocked delivery", "client_message_id": str(uuid4())})
-            alice.send_json.assert_awaited_once()
+            sent = await http.post("/api/trips/group/chat/messages", headers=headers,
+                                   json={"text": "After suspension", "client_message_id": str(uuid4())})
+            assert sent.status_code == 200
             bob.send_json.assert_not_awaited()
-            assert not await safety.chat_recipient_allowed(db, "bob", "alice")
+
+            await safety.cleanup_community_account(db, "bob")
+            assert await db.community_blocks.count_documents(legacy_block) == 0
     asyncio.run(exercise())
 
 
@@ -397,17 +424,25 @@ def test_revoked_contacts_hidden_and_account_cleanup(monkeypatch):
     asyncio.run(exercise())
 
 
-def test_blocked_push_and_websocket_session_or_permission_failures(monkeypatch):
+def test_chat_push_ignores_legacy_blocks_but_checks_access_and_socket_session(monkeypatch):
     async def exercise():
-        async with isolated(monkeypatch) as (db, http, _):
-            await http.put("/api/trips/group/safety/blocks/bob", headers=bearer("alice"))
-            post = AsyncMock()
+        async with isolated(monkeypatch) as (db, _, _):
+            await db.community_blocks.insert_one({"user_id": "alice", "blocked_user_id": "bob"})
+            post = AsyncMock(return_value=(200, {"data": [{"status": "ok", "id": "alice-ticket"}]}))
             monkeypatch.setattr(push_notifications, "_expo_post", post)
-            event = {"event_key": "blocked-chat", "event_type": "chat.message.created", "actor_user_id": "bob",
-                     "trip_id": "group", "deliveries": [{"user_id": "alice", "status": "pending"}]}
+            event = {"event_key": "chat-with-legacy-block", "source_id": "message", "event_type": "chat.message.created",
+                     "actor_user_id": "bob", "trip_id": "group", "deliveries": [
+                         {"user_id": "alice", "token": "synthetic-alice", "status": "pending"},
+                         {"user_id": "teen", "token": "synthetic-teen", "status": "pending"},
+                         {"user_id": "stranger", "token": "synthetic-stranger", "status": "pending"},
+                     ]}
             await push_notifications._send_due_deliveries(event, now_utc())
-            assert event["deliveries"][0]["status"] == "dead"
-            post.assert_not_awaited()
+            post.assert_awaited_once()
+            assert [message["to"] for message in post.await_args.args[1]] == ["synthetic-alice"]
+            assert event["deliveries"][0]["status"] == "ticketed"
+            for delivery in event["deliveries"][1:]:
+                assert delivery["status"] == "dead"
+                assert delivery["last_error"] == "community_access_restricted"
             from starlette.websockets import WebSocketDisconnect
             class Socket:
                 def __init__(self, user_id, version=0):

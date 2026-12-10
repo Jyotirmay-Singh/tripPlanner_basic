@@ -118,7 +118,6 @@ export function useTripChat({
     reason: capability === 'unsupported' ? 'configuration' : undefined,
   });
   const messagesRef = useRef<LocalChatMessage[]>([]);
-  const blockedUsersRef = useRef(new Set<string>());
   const activeRef = useRef(active);
   const onlineRef = useRef(true);
   const connectionRef = useRef(connection);
@@ -136,7 +135,7 @@ export function useTripChat({
 
   const commitMessages = useCallback((updater: (current: LocalChatMessage[]) => LocalChatMessage[]) => {
     setMessages((current) => {
-      const next = updater(current).filter((message) => !blockedUsersRef.current.has(message.sender_user_id));
+      const next = updater(current);
       messagesRef.current = next;
       return next;
     });
@@ -148,7 +147,6 @@ export function useTripChat({
   useEffect(() => {
     let cancelled = false;
     outboxHydratedRef.current = false;
-    blockedUsersRef.current = new Set();
     commitMessages(() => []);
     if (!tripId || !userId) return () => { cancelled = true; };
     loadChatOutbox(userId, tripId)
@@ -224,12 +222,9 @@ export function useTripChat({
     setLoading(true);
     try {
       const page = await listChatMessages(tripId, { limit: 50 });
-      const blocked = new Set(page.blocked_user_ids ?? []);
-      blockedUsersRef.current = blocked;
       commitMessages((current) => {
         const stillVisible = current.filter((message) => (
-          !blocked.has(message.sender_user_id)
-          && (!!message.delivery || message.sequence > (page.cleared_through_sequence ?? 0))
+          !!message.delivery || message.sequence > (page.cleared_through_sequence ?? 0)
         ));
         return mergeChatMessages(stillVisible, page.items ?? []);
       });
@@ -549,11 +544,6 @@ export function useTripChat({
         });
         return;
       }
-      if (event.type === 'safety.changed') {
-        commitMessages(() => []);
-        void loadLatest().catch(() => {});
-        return;
-      }
       if (event.type === 'pong') {
         clearTimer(pongTimer);
         pongTimer = null;
@@ -696,7 +686,7 @@ export function useTripChat({
     };
   }, [
     applyConnectionFailure, capability, catchUp, commitMessages, markThrough,
-    refreshUnread, loadLatest, tripId, updateConnection, userId,
+    refreshUnread, tripId, updateConnection, userId,
   ]);
 
   return {

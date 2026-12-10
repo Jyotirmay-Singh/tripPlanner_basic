@@ -31,7 +31,7 @@ export function CommunityProvider({ children }: { children: React.ReactNode }) {
       setState(cached?.community_permissions ? {
         review_required: reviewRequired,
         terms_version: COMMUNITY_TERMS_VERSION, accepted, age_band: cached.community_age_band,
-        permissions: cached.community_permissions, suspended: false, blocks: [], children: [],
+        permissions: cached.community_permissions, suspended: false, children: [],
       } : null);
       setError(cached?.community_permissions ? null : 'Connect to refresh your safety settings.');
       setLoading(false);

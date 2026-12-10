@@ -14,7 +14,6 @@ export type CommunityState = {
   guardian_status?: string | null;
   guardian_email?: string | null;
   permissions: CommunityPermissions;
-  blocks: { blocked_user_id: string; name: string }[];
   children: ({ id: string; name: string; status: string } & GuardianControls)[];
 };
 export type ReportTarget = { target_type: 'message' | 'receipt' | 'user'; target_id: string };

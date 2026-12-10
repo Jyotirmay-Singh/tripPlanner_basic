@@ -5,6 +5,10 @@ import TestRenderer, { act } from 'react-test-renderer';
 
 const mockNavigate = jest.fn();
 const mockPush = jest.fn();
+let mockCommunityReviewRequired = false;
+jest.mock('../CommunityProvider', () => ({ useCommunity: () => ({
+  state: { review_required: mockCommunityReviewRequired },
+}) }));
 const mockToggle = jest.fn();
 const mockConfirmAndSignOut = jest.fn();
 const mockSelectionAsync = jest.fn().mockResolvedValue(undefined);
@@ -76,12 +80,21 @@ function render(element: React.ReactElement) {
 }
 
 describe('Profile access after removing its visible tab', () => {
+  it('links to guardian and review settings when community review is enabled', () => {
+    expect(render(<Profile />).findAllByProps({ testID: 'profile-community-safety' })).toHaveLength(0);
+    mockCommunityReviewRequired = true;
+    const root = render(<Profile />);
+    act(() => { root.findByProps({ testID: 'profile-community-safety' }).props.onPress(); });
+    expect(mockPush).toHaveBeenCalledWith('/community-settings');
+  });
+
   beforeEach(() => {
     mockRefreshUserProfile.mockResolvedValue(undefined);
     mockSetStringAsync.mockResolvedValue(true);
   });
 
   afterEach(() => {
+    mockCommunityReviewRequired = false;
     jest.clearAllMocks();
     mockUser = {
       id: 'u1', name: 'Ada Traveller', email: 'ada@example.com', upi_id: 'ada@okbank',

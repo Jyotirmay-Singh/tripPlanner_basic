@@ -704,9 +704,13 @@ async def _send_due_deliveries(event: dict, timestamp: datetime) -> None:
 
     if event.get("event_type") == "chat.message.created":
         from services.community_safety import chat_recipient_allowed
+
+        trip = await db.trips.find_one({"id": event["trip_id"]}, {"_id": 0, "user_ids": 1})
+        member_ids = set((trip or {}).get("user_ids", []))
         permitted = []
         for delivery in due:
-            if await chat_recipient_allowed(db, delivery["user_id"], event.get("actor_user_id")):
+            user_id = delivery["user_id"]
+            if user_id in member_ids and await chat_recipient_allowed(db, user_id):
                 permitted.append(delivery)
             else:
                 delivery.update({"status": "dead", "last_error": "community_access_restricted",

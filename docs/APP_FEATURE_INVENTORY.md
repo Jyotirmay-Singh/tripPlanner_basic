@@ -51,10 +51,12 @@ and reconfirmed no Play account and an ages-13+ audience. See
   verification review. Guardians control chat, receipts and optional mobile/UPI sharing and can withdraw
   account consent. Support age corrections require an administrator's verification reference and
   invalidate previous terms/guardian approval.
-- Chat and receipt/user reporting, bidirectional chat blocking, a super-admin moderation queue,
+- Chat and receipt/user reporting, a super-admin moderation queue,
   content removal, posting suspension and restoration are implemented. Report retries are idempotent;
-  interrupted moderation actions can resume. Chat history, unread counts, realtime fan-out and pending
-  chat pushes enforce blocks. Receipt moderation hides a specific revision without changing the ledger.
+  interrupted moderation actions can resume. In the current source, legacy member blocks are
+  inactive across chat history, unread counts, live events and pending pushes. Older clients receive
+  empty block lists, and the block/unblock endpoints return HTTP 410. Receipt moderation hides a
+  specific revision without changing the ledger.
   Moderator receipt inspection returns the reported revision or an explicit unavailable result after
   replacement/deletion; legacy inline images are fingerprint-checked. Moderator requests reset on
   account changes. Restored sessions await their own safety result before terms routing.
@@ -258,7 +260,7 @@ The code is substantially ahead of the older MVP documents. Current code include
   routers under `/api` ([backend/server.py](../backend/server.py)).
 - `backend/models/`, `routes/`, `services/`, and `utils/` separate request schemas, HTTP handling, pure business/report logic, and cross-cutting helpers.
 - `frontend/app/` uses file-based routes. The tab navigator reserves a bottom footer for Home, Groups, and Reports, with Admin visible to the application super-admin. Profile opens from the header avatar and shares the tab footer. [Tab layout](<../frontend/app/(tabs)/_layout.tsx#L32>)
-- The Profile footer links to Privacy, Terms, and Support. The Delete account card opens the signed-in deletion flow. In a group, **Chat → Community safety and blocked people** opens the safety settings.
+- The Profile footer links to Privacy, Terms, and Support. The Delete account card opens the signed-in deletion flow. During account review, **Profile → Community safety** opens guardian and review settings.
 - `frontend/src/` contains the API client, auth/theme contexts, permissions mirror, split/payment helpers, receipt viewer, charts, and shared UI system.
 
 ### Database and storage

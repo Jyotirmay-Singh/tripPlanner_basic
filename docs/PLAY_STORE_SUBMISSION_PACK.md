@@ -37,7 +37,7 @@ Choose your group's currency and record foreign-currency expenses with reviewed 
 details. Attach existing receipt photos from your gallery and export PDF and Excel reports
 for the group.
 
-Use group chat to coordinate. In-app reporting, blocking and guardian controls support
+Use group chat to coordinate. In-app reporting, moderation and guardian controls support
 community safety. Teen accounts require parent or guardian consent and verification review.
 
 On Android, previously saved groups and same-currency expense/manual-payment entries support
@@ -55,7 +55,7 @@ Welcome to Splitora.
 - Split costs per person, per family or by exact amounts.
 - Review balances, record payments and export PDF or Excel reports.
 - Attach existing receipt photos and coordinate through group chat.
-- Manage community safety with reporting, blocking and guardian controls for teens.
+- Manage community safety with reporting, moderation and guardian controls for teens.
 
 Owner approval is pending. Match the final copy to the enabled, submitted application before
 uploading; provider-dependent Google sign-in, push delivery and external UPI acceptance remain
@@ -98,7 +98,7 @@ do not establish that the policy/safety release is live.
 | Optional mobile number and UPI address | Personal info: phone number; assess other personal/financial info for UPI address | Authorized group contact/payment handoff; optional profile fields; guardian-controlled sharing for teens |
 | Groups, members/families, expenses, allocations, balances, settlements and payment evidence | Financial info: other financial info; app activity / user-generated content as applicable | Shared expense reconciliation and reports; shared records can survive account deletion |
 | Receipt images | Photos and videos: photos | User-selected upload, shared-group viewing and moderation; persistent MongoDB GridFS storage; no camera acquisition |
-| Group text chat | Messages: other in-app messages | Private group conversation, blocking, reporting and moderation; account deletion can leave de-identified shared history |
+| Group text chat | Messages: other in-app messages | Private group conversation, reporting and moderation; account deletion can leave de-identified shared history |
 | Age band, accepted terms, guardian relationship/consent and safety cases | Personal info / app activity / other user-generated content as applicable | Eligibility, consent and abuse handling; the app records age bands, not a birth-date collection flow |
 | Push token and installation registration | Device or other IDs | Optional Android notifications through Expo and Firebase; account ownership and logout/revocation lifecycle |
 | Operational audits and actual diagnostics | App activity / app info and performance as applicable | Security, reconciliation and service operation; confirm actual hosting/native SDK collection before selecting diagnostic categories |
@@ -142,7 +142,8 @@ Prepared navigation instructions, to reconcile with the final submitted build:
 3. Open the synthetic review group recorded privately. Its sample expenses, linked people,
    receipt and chat content must be available through the hosted API without ADB or USB.
 4. Review Expenses, Balances, Members, Chat, receipt viewing/saving and PDF/XLSX export.
-   In the group, open Chat → Community safety and blocked people to manage blocks. Open Profile for Privacy, Terms, and Support.
+   In Chat, tap a message to find reporting options. Open Profile for Privacy, Terms, and Support,
+   and for Community safety settings when account review is enabled.
 5. Read the in-app deletion impact and outside-app request page. A separate sacrificial
    account is needed for destructive deletion review; keep the primary reviewer account
    usable throughout review.

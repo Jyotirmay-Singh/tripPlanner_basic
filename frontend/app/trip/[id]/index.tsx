@@ -775,7 +775,6 @@ export default function TripDetail() {
           )}
           controller={chat}
           tripId={id as string}
-          onSafetySettings={() => router.push('/community-settings')}
           currentUserId={user?.id}
           isOwner={trip.owner_id === user?.id}
           canModerateMessages={isApplicationAdmin}

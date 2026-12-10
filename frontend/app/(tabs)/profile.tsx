@@ -15,9 +15,11 @@ import UnverifiedBanner from '../../src/UnverifiedBanner';
 import { mobileProfileHref, upiProfileHref } from '../../src/inviteNavigation';
 import { formatMobileForDisplay } from '../../src/mobileNumber';
 import LegalLinks from '../../src/LegalLinks';
+import { useCommunity } from '../../src/CommunityProvider';
 
 export default function Profile() {
   const { user, refreshUserProfile, sessionMode, offlineStorageError } = useAuth();
+  const { state: communityState } = useCommunity();
   const offline = sessionMode === 'offline';
   const { colors, mode, toggle } = useTheme();
   const { confirmAndSignOut } = useLogout();
@@ -151,6 +153,11 @@ export default function Profile() {
       </Card>
 
       <NotificationSettingsRow />
+      {communityState?.review_required === true ? <Card
+        onPress={offline ? undefined : () => router.push('/community-settings')}
+        style={styles.row} testID="profile-community-safety" accessibilityLabel="Community safety">
+        <Icon name="shield" size={20} color={colors.primary} /><T>Community safety</T>
+      </Card> : null}
       {user?.is_super_admin ? <Card onPress={() => router.push('/moderation')} style={styles.row}
         testID="profile-moderation" accessibilityLabel="Moderation queue">
         <Icon name="shield-check" size={20} color={colors.primary} /><T>Moderation queue</T>

@@ -87,7 +87,6 @@ function CommunitySettingsForm() {
 
   return <Screen edges={['left', 'right', 'bottom']} testID="community-settings">
     <T variant="h1">Community safety</T>
-    <T muted>Manage blocked people and get account support.</T>
     {loading ? <T accessibilityRole="progressbar">Loading settings…</T> : null}
     {error ? <Card><T color="#B42318">{error}</T><Button label="Retry" onPress={() => { void refresh(); }} /></Card> : null}
     {message ? <T accessibilityLiveRegion="polite" testID="community-result">{message}</T> : null}
@@ -176,12 +175,6 @@ function CommunitySettingsForm() {
           await api(`/safety/children/${child.id}/consent`, { method: 'DELETE' });
         }); }} /> : null}
     </Card>) : null}
-    {state?.blocks.length ? <Card><T variant="h3">Blocked people</T>
-      {state.blocks.map((block) => <Button key={block.blocked_user_id} label={`Unblock ${block.name}`}
-        variant="secondary" disabled={busy || !online} onPress={() => { void perform(async () => {
-          await api(`/auth/me/safety/blocks/${block.blocked_user_id}`, { method: 'DELETE' });
-        }); }} />)}
-    </Card> : null}
     {state?.permissions.account ? <Button label="Continue to groups" testID="community-continue"
       onPress={() => router.replace(postAuthHref(pendingInvitePath))} /> : null}
     {user.is_super_admin ? <Button label="Moderation queue" icon="shield" variant="secondary"

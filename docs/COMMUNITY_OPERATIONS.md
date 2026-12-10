@@ -3,7 +3,7 @@
 The current source defaults to group access without the legacy account review. The age declaration,
 Terms acceptance, and guardian workflow below apply when `COMMUNITY_REVIEW_REQUIRED=true`. An initial
 deployment can retain that setting during verification and use it to roll back. The moderation,
-reporting, blocking, reconciliation, and deletion procedures apply in both modes. Previously hidden
+reporting, reconciliation, and deletion procedures apply in both modes. Previously hidden
 mobile and UPI details stay private until their account holder saves the individual value again.
 
 Draft operating procedure for the India, free, ad-free, ages-13+ launch. Product-owner
@@ -54,9 +54,9 @@ withdrawal/erasure handling and evidence-retention decision. Obtain a qualified 
 of the actual workflow. The current manual review must not be described as a certified
 verification service. No guardian can be approved merely to bypass this launch gate.
 
-## Reports, blocking and appeals
+## Reports and appeals
 
-1. Open **Community safety → Moderation queue** with the application administrator account.
+1. Open **Profile → Moderation queue** with the application administrator account.
    Review open cases and failed actions awaiting retry, oldest first, with urgent child
    safety, threats and disclosure of private information escalated immediately under the
    approved safety procedure and applicable reporting duties.
@@ -69,16 +69,13 @@ verification service. No guardian can be approved merely to bypass this launch g
    chat; retained shared financial evidence remains available under the access policy.
 4. On a failed action, refresh and retry the recorded pending action. Do not select a new
    action until the pending one completes. The case retains its moderator and resolution.
-5. A user's block filters chat in both directions, including history, unread counts,
-   realtime events and pending chat pushes. It does not erase shared expenses or settle
-   balances. Users can unblock through Community safety.
-6. Receive appeals at the support inbox, verify the claimant, review the original case
+5. Receive appeals at the support inbox, verify the claimant, review the original case
    and document the decision. Use **Restore community posting after appeal** only after
    review. Restoration is audited. Account switching clears the moderation screen and
    cancels its pending requests.
 
 Confirm daily queue coverage and verify the outcome from an ordinary account after each
-urgent action. The release gate includes a rehearsal of reporting, blocking, removal,
+urgent action. The release gate includes a rehearsal of reporting, removal,
 retry, suspension and appeal restoration with synthetic accounts.
 
 ## Outside-app deletion and privacy requests

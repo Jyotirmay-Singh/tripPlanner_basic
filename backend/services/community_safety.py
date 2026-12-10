@@ -138,23 +138,9 @@ async def require_community_access(database, user: dict, feature: str) -> None:
     raise HTTPException(403, detail)
 
 
-async def blocked_chat_users(database, user_id: str) -> set[str]:
-    rows = await database.community_blocks.find({"$or": [
-        {"user_id": user_id}, {"blocked_user_id": user_id},
-    ]}).to_list(None)
-    return {
-        row["blocked_user_id"] if row["user_id"] == user_id else row["user_id"]
-        for row in rows
-    }
-
-
-async def chat_recipient_allowed(database, user_id: str, author_id: str | None) -> bool:
+async def chat_recipient_allowed(database, user_id: str) -> bool:
     user = await database.users.find_one({"id": user_id})
-    if not user or not (await community_permissions(database, user))["permissions"]["chat"]:
-        return False
-    if not author_id or user_id == author_id:
-        return True
-    return author_id not in await blocked_chat_users(database, user_id)
+    return bool(user and (await community_permissions(database, user))["permissions"]["chat"])
 
 
 def guardian_code_hash(code: str) -> str:

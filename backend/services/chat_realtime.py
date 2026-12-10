@@ -80,17 +80,6 @@ class ChatConnectionManager:
         for trip_id, websocket in targets:
             await self._close_and_remove(trip_id, websocket, code)
 
-    async def notify_users(self, user_ids: Iterable[str], event: dict) -> None:
-        selected = set(user_ids)
-        async with self._lock:
-            targets = [(trip_id, ws) for trip_id, connections in self._connections.items()
-                       for ws, connection in connections.items() if connection[0] in selected]
-        for trip_id, websocket in targets:
-            try:
-                await websocket.send_json(event)
-            except Exception:
-                await self.disconnect(trip_id, websocket)
-
     async def _close_and_remove(self, trip_id: str, websocket: WebSocket, code: int) -> None:
         await self.disconnect(trip_id, websocket)
         try:

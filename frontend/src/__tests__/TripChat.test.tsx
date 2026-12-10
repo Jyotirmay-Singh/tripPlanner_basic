@@ -39,8 +39,10 @@ jest.mock('../ui', () => {
 });
 
 import TripChat from '../TripChat';
-jest.mock('../api', () => ({ api: jest.fn().mockResolvedValue({}) }));
-jest.mock('../ReportContentSheet', () => ({ __esModule: true, default: () => null }));
+jest.mock('../ReportContentSheet', () => {
+  const react = require('react');
+  return { __esModule: true, default: (props: any) => react.createElement('ReportContentSheet', props) };
+});
 import type { TripChatController } from '../useTripChat';
 
 beforeEach(() => {
@@ -160,27 +162,46 @@ it('uses one keyboard adjustment for the list and composer and removes the botto
   act(() => renderer.unmount());
 });
 
-it.each([false, true])('keeps the safety shortcut inside bottom clearance with keyboard visible: %s', async (isVisible) => {
+it.each([false, true])('keeps the Live header and composer clear with keyboard visible: %s', async (isVisible) => {
   mockUseKeyboardState.mockImplementation((selector: any) => selector({
     height: isVisible ? 320 : 0, isVisible,
   }));
   const controller = baseController();
-  const openSafety = jest.fn();
+  if (!isVisible) controller.messages = [];
   let renderer: any;
   await act(async () => {
     renderer = TestRenderer.create(
-      <TripChat header={null} controller={controller} currentUserId="u1" isOwner={false}
-        canSend onSafetySettings={openSafety} />,
+      <TripChat header={null} controller={controller} currentUserId="u1" isOwner={false} canSend />,
     );
   });
   const shell = renderer.root.findByProps({ testID: 'chat-composer-shell' });
-  const shortcut = shell.findByProps({ label: 'Community safety and blocked people' });
+  const content = textContent(renderer);
+  expect(content).toContain('Group chat');
+  expect(content).toContain('Live');
+  expect(content).not.toContain('Everyone linked to this group can join the conversation.');
+  expect(shell.findAllByProps({ label: 'Community safety and blocked people' })).toHaveLength(0);
   expect(StyleSheet.flatten(shell.props.style).paddingBottom).toBe(isVisible ? 8 : 32);
   act(() => renderer.root.findByProps({ testID: 'chat-composer' }).props.onChangeText('Keep my draft'));
-  act(() => shortcut.props.onPress());
-  expect(openSafety).toHaveBeenCalledTimes(1);
   expect(renderer.root.findByProps({ testID: 'chat-composer' }).props.value).toBe('Keep my draft');
   expect(controller.send).not.toHaveBeenCalled();
+  act(() => renderer.unmount());
+});
+
+it.each([
+  ['Report message', { target_type: 'message', target_id: 'm1' }],
+  ['Report person', { target_type: 'user', target_id: 'u2' }],
+])('opens %s from another member’s message', async (label, target) => {
+  let renderer: any;
+  await act(async () => {
+    renderer = TestRenderer.create(
+      <TripChat header={null} controller={baseController()} tripId="t1" currentUserId="u1" isOwner={false} canSend />,
+    );
+  });
+  act(() => renderer.root.findByProps({ testID: 'chat-message-m1' }).props.onPress());
+  const { actions } = renderer.root.findByProps({ testID: 'chat-message-actions' }).props;
+  expect(actions.map((action: { label: string }) => action.label)).toEqual(['Report message', 'Report person']);
+  act(() => actions.find((action: { label: string }) => action.label === label).onPress());
+  expect(renderer.root.findByType('ReportContentSheet').props.target).toEqual(target);
   act(() => renderer.unmount());
 });
 

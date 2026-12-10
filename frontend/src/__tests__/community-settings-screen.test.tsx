@@ -38,13 +38,13 @@ jest.mock('../ui', () => {
 
 import CommunitySettings from '../../app/community-settings';
 
-it('shows safety controls and preserves an invite without an age or Terms form', () => {
+it('preserves an invite without an age or Terms form or legacy unblock controls', () => {
   let view: ReturnType<typeof TestRenderer.create>;
   act(() => { view = TestRenderer.create(<CommunitySettings />); });
   const root = view!.root;
   expect(root.findAll((node) => node.props.testID === 'community-terms-check')).toHaveLength(0);
   expect(root.findAll((node) => node.props.testID === 'guardian-email')).toHaveLength(0);
-  expect(root.findAll((node) => node.props.label === 'Unblock Another person').length).toBeGreaterThan(0);
+  expect(root.findAll((node) => node.props.label === 'Unblock Another person')).toHaveLength(0);
   act(() => { root.find((node) => node.type === 'Button' && node.props.testID === 'community-continue').props.onPress(); });
   expect(mockReplace).toHaveBeenCalledWith(mockPendingInvitePath);
   expect(mockApi).not.toHaveBeenCalled();

@@ -40,9 +40,7 @@ async def _current_user(user_id: str) -> dict:
 @router.get("/auth/me/safety")
 async def safety_settings(user=Depends(get_current_user)):
     state = await community_permissions(db, user)
-    state["blocks"] = await db.community_blocks.find(
-        {"user_id": user["id"]}, {"_id": 0, "blocked_user_id": 1, "name": 1},
-    ).to_list(None)
+    state["blocks"] = []  # Older apps expect this key when rendering Community safety.
     children = await db.users.find(
         {"guardian_consent.guardian_user_id": user["id"]},
         {"_id": 0, "id": 1, "name": 1, "guardian_consent": 1},
@@ -242,25 +240,17 @@ async def _trip_person(trip_id: str, target_id: str, user: dict) -> dict:
     return target
 
 
-@router.put("/trips/{trip_id}/safety/blocks/{target_id}")
+CHAT_BLOCK_RETIRED = "Chat blocking was removed. Update Splitora for the current chat controls."
+
+
+@router.put("/trips/{trip_id}/safety/blocks/{target_id}", status_code=410, deprecated=True)
 async def block_person(trip_id: str, target_id: str, user=Depends(get_current_user)):
-    if target_id == user["id"]:
-        raise HTTPException(422, "Choose another person to block.")
-    target = await _trip_person(trip_id, target_id, user)
-    await db.community_blocks.update_one(
-        {"user_id": user["id"], "blocked_user_id": target_id},
-        {"$set": {"name": target.get("name", "Group member")},
-         "$setOnInsert": {"created_at": now_utc()}}, upsert=True,
-    )
-    await chat_connections.notify_users([user["id"], target_id], {"type": "safety.changed"})
-    return {"ok": True}
+    raise HTTPException(410, CHAT_BLOCK_RETIRED)
 
 
-@router.delete("/auth/me/safety/blocks/{target_id}")
+@router.delete("/auth/me/safety/blocks/{target_id}", status_code=410, deprecated=True)
 async def unblock_person(target_id: str, user=Depends(get_current_user)):
-    await db.community_blocks.delete_one({"user_id": user["id"], "blocked_user_id": target_id})
-    await chat_connections.notify_users([user["id"], target_id], {"type": "safety.changed"})
-    return {"ok": True}
+    raise HTTPException(410, CHAT_BLOCK_RETIRED)
 
 
 @router.post("/trips/{trip_id}/safety/reports")
