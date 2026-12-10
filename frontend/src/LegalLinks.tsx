@@ -5,11 +5,13 @@ import T from './T';
 import { SPACING } from './theme';
 import { SUPPORT_EMAIL } from './communitySafety';
 
-export default function LegalLinks() {
+export default function LegalLinks({ showAccountDeletion = true }: { showAccountDeletion?: boolean }) {
   const router = useRouter();
+  const routes = (['privacy', 'terms', 'account-deletion'] as const)
+    .filter((route) => showAccountDeletion || route !== 'account-deletion');
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm }}>
-      {(['privacy', 'terms', 'account-deletion'] as const).map((route) => (
+      {routes.map((route) => (
         <Pressable key={route} accessibilityRole="link" testID={`legal-${route}`}
           onPress={() => router.push(`/${route}`)} style={{ minHeight: 44, justifyContent: 'center', padding: 4 }}>
           <T variant="caption" style={{ textDecorationLine: 'underline' }}>

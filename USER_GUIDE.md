@@ -130,8 +130,8 @@ APK retains its own capabilities until updated. Final Play acceptance remains pe
   records. Never send a password, UPI PIN or identity-document image by email.
 
 ### 1.7 Community safety
-- Open **Profile → Community safety** to manage blocked people and reach support. **Privacy** and
-  **Terms** are available from Profile and sign-in.
+- In a group, open **Chat → Community safety and blocked people** to manage blocked people.
+  **Privacy**, **Terms**, and **Support** are available from Profile and sign-in.
 - Saving an optional mobile number or UPI ID lets authorized group members use it for contact or
   payments. A value hidden by the previous policy stays private until you save it again.
 - Reports go to the application administrator. Contact **teamsplitora@gmail.com** for safety help or
@@ -145,9 +145,10 @@ APK retains its own capabilities until updated. Final Play acceptance remains pe
 |---|---|
 | 🏠 **Home** | Your two most recently active groups + your net position in INR |
 | 💼 **Groups** | All groups you've created or joined, most recently active first |
-| ➕ **Add** | Pick a group and instantly add a transaction |
 | 📊 **Reports** | One-tap XLSX or PDF download per group |
-| 👤 **Profile** | Your info, mobile number, payment details, dark mode, account deletion, sign out |
+| 🛡 **Admin** | App administration for the application super-admin |
+
+Open **Profile** from the header avatar to manage your account, preferences, and payment details.
 
 ---
 

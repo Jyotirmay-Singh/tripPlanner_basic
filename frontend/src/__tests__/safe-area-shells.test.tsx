@@ -18,8 +18,6 @@ jest.mock('../ui/Icon', () => {
   const R = require('react');
   return { __esModule: true, default: (props: any) => R.createElement('Icon', props) };
 });
-jest.mock('@react-navigation/bottom-tabs', () => ({ useBottomTabBarHeight: () => 72 }));
-
 import Screen from '../ui/Screen';
 import TabScreen from '../ui/TabScreen';
 import AuthShell from '../ui/AuthShell';
@@ -41,15 +39,18 @@ describe('safe-area ownership', () => {
     expect(safeAreaFor(<Screen edges={['bottom']}>content</Screen>).props.edges).toEqual(['bottom']);
   });
 
-  it('uses ordinary spacing for stack screens and measured clearance for tab screens', () => {
+  it('uses ordinary bottom spacing inside the tab viewport and lets the navigator own the bottom inset', () => {
     let stack: any;
     let tab: any;
     act(() => {
       stack = TestRenderer.create(<Screen>content</Screen>);
       tab = TestRenderer.create(<TabScreen>content</TabScreen>);
     });
-    expect(stack.root.findByType(ScrollView).props.contentContainerStyle.paddingBottom).toBe(24);
-    expect(tab.root.findByType(ScrollView).props.contentContainerStyle.paddingBottom).toBe(96);
+    const stackSpacing = stack.root.findByType(ScrollView).props.contentContainerStyle;
+    const tabSpacing = tab.root.findByType(ScrollView).props.contentContainerStyle;
+    expect(tabSpacing).toEqual(stackSpacing);
+    expect(tabSpacing.padding).toBe(24);
+    expect(tab.root.findByType('SafeAreaView' as any).props.edges).toEqual(['top', 'left', 'right']);
   });
 
   it('preserves AuthShell default safe-area behavior for headerless routes', () => {

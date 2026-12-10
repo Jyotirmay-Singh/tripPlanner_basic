@@ -65,7 +65,9 @@ jest.mock('../ui', () => {
 });
 
 import Profile from '../../app/(tabs)/profile';
+import LegalLinks from '../LegalLinks';
 import ProfileAvatarButton from '../ProfileAvatarButton';
+import { SUPPORT_EMAIL } from '../communitySafety';
 
 function render(element: React.ReactElement) {
   let renderer: any;
@@ -126,6 +128,17 @@ describe('Profile access after removing its visible tab', () => {
       .toBe('+91 98765 43210');
     expect(root.findByProps({ testID: 'profile-upi-value' }).props.children).toBe('ada@okbank');
     expect(mockConfirmAndSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides the Account deletion link and Community safety row on Profile', () => {
+    const root = render(<Profile />);
+    expect(root.findAllByProps({ testID: 'legal-account-deletion' })).toHaveLength(0);
+    expect(root.findAllByProps({ testID: 'profile-community-safety' })).toHaveLength(0);
+    expect(root.findByProps({ testID: 'legal-privacy' })).toBeDefined();
+    expect(root.findByProps({ testID: 'legal-terms' })).toBeDefined();
+    expect(root.findByProps({ accessibilityRole: 'link', accessibilityLabel: `Contact ${SUPPORT_EMAIL}` }))
+      .toBeDefined();
+    expect(render(<LegalLinks />).findByProps({ testID: 'legal-account-deletion' })).toBeDefined();
   });
 
   it('shows the payment-details empty state without prompting automatically', () => {

@@ -41,7 +41,7 @@ export default function TabsLayout() {
           />
         ),
         tabBarStyle: {
-          position: 'absolute',
+          flexShrink: 0,
           backgroundColor: glassFallback,
           borderTopColor: colors.border,
           borderTopWidth: StyleSheet.hairlineWidth,

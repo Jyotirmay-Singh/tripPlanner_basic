@@ -54,6 +54,12 @@ describe('tab navigator layout', () => {
     expect(tabs.props.screenOptions.headerRight).toBeUndefined();
   });
 
+  it('reserves space for the bottom bar in the navigator layout', () => {
+    const { tabBarStyle } = renderTabs().findByType('Tabs' as any).props.screenOptions;
+    expect(tabBarStyle.position).toBeUndefined();
+    expect(tabBarStyle.flexShrink).toBe(0);
+  });
+
   it.each([1, 1.3])('renders complete navigation labels with growing space at scale %s', (fontScale) => {
     jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue({ width: 320, height: 640, scale: 1, fontScale });
     const options = renderTabs().findByType('Tabs' as any).props.screenOptions;
@@ -68,7 +74,7 @@ describe('tab navigator layout', () => {
     }
   });
 
-  it('shows only Home, Trips, and Reports while keeping Profile routable', () => {
+  it('shows only Home, Groups, and Reports while keeping Profile routable', () => {
     const screens = renderTabs().findAllByType('TabsScreen' as any);
     const visibleScreens = screens.filter((screen: any) => screen.props.options.href !== null);
     const profile = screens.find((screen: any) => screen.props.name === 'profile');

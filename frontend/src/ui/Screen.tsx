@@ -14,16 +14,15 @@ export type ScreenProps = {
   gap?: number;
   testID?: string;
   fab?: React.ReactNode;
-  bottomContentInset?: number;
 };
 
 /**
  * Standard screen shell: a full themed background, explicit safe edges, standard gutter, and a
- * centered max-width column. Navigator clearance is supplied by the navigator-specific wrapper.
+ * centered max-width column.
  */
 export default function Screen({
   children, scroll = true, refreshing, onRefresh, edges = ['top', 'left', 'right'], contentStyle,
-  gap = SPACING.md, testID, fab, bottomContentInset = 0,
+  gap = SPACING.md, testID, fab,
 }: ScreenProps) {
   const { colors } = useTheme();
 
@@ -37,7 +36,6 @@ export default function Screen({
         <ScrollView
           contentContainerStyle={{
             padding: SPACING.lg,
-            paddingBottom: SPACING.lg + bottomContentInset,
             alignItems: 'center',
           }}
           keyboardShouldPersistTaps="handled"
@@ -49,7 +47,6 @@ export default function Screen({
         <View style={{
           flex: 1,
           padding: SPACING.lg,
-          paddingBottom: SPACING.lg + bottomContentInset,
           alignItems: 'center',
         }}>{inner}</View>
       )}

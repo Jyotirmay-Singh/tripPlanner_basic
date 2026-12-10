@@ -1,16 +1,9 @@
 import React from 'react';
-import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
 import Screen, { type ScreenProps } from './Screen';
 
-type Props = Omit<ScreenProps, 'bottomContentInset' | 'edges'>;
+type Props = Omit<ScreenProps, 'edges'>;
 
 export default function TabScreen(props: Props) {
-  const tabBarHeight = useBottomTabBarHeight();
-  return (
-    <Screen
-      {...props}
-      edges={['top', 'left', 'right']}
-      bottomContentInset={tabBarHeight}
-    />
-  );
+  // The navigator reserves the footer and its bottom safe area below the tab screen.
+  return <Screen {...props} edges={['top', 'left', 'right']} />;
 }

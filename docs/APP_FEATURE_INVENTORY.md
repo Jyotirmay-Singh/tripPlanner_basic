@@ -257,7 +257,8 @@ The code is substantially ahead of the older MVP documents. Current code include
   exchange rates, balances, reports, metadata, receipts, spend, payments, payment attempts, and chat
   routers under `/api` ([backend/server.py](../backend/server.py)).
 - `backend/models/`, `routes/`, `services/`, and `utils/` separate request schemas, HTTP handling, pure business/report logic, and cross-cutting helpers.
-- `frontend/app/` uses file-based routes. The persistent tab bar currently contains Home, Trips, Reports, and Profile ([frontend/app/(tabs)/_layout.tsx](<../frontend/app/(tabs)/_layout.tsx#L55>)); transaction creation is reached from trip screens and `app/add.tsx`, not a visible fifth tab.
+- `frontend/app/` uses file-based routes. The tab navigator reserves a bottom footer for Home, Groups, and Reports, with Admin visible to the application super-admin. Profile opens from the header avatar and shares the tab footer. [Tab layout](<../frontend/app/(tabs)/_layout.tsx#L32>)
+- The Profile footer links to Privacy, Terms, and Support. The Delete account card opens the signed-in deletion flow. In a group, **Chat → Community safety and blocked people** opens the safety settings.
 - `frontend/src/` contains the API client, auth/theme contexts, permissions mirror, split/payment helpers, receipt viewer, charts, and shared UI system.
 
 ### Database and storage

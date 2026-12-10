@@ -142,7 +142,7 @@ Prepared navigation instructions, to reconcile with the final submitted build:
 3. Open the synthetic review group recorded privately. Its sample expenses, linked people,
    receipt and chat content must be available through the hosted API without ADB or USB.
 4. Review Expenses, Balances, Members, Chat, receipt viewing/saving and PDF/XLSX export.
-   Use Profile → Community safety for blocks and the policy links.
+   In the group, open Chat → Community safety and blocked people to manage blocks. Open Profile for Privacy, Terms, and Support.
 5. Read the in-app deletion impact and outside-app request page. A separate sacrificial
    account is needed for destructive deletion review; keep the primary reviewer account
    usable throughout review.
