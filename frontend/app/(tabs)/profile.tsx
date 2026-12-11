@@ -158,10 +158,6 @@ export default function Profile() {
         style={styles.row} testID="profile-community-safety" accessibilityLabel="Community safety">
         <Icon name="shield" size={20} color={colors.primary} /><T>Community safety</T>
       </Card> : null}
-      {user?.is_super_admin ? <Card onPress={() => router.push('/moderation')} style={styles.row}
-        testID="profile-moderation" accessibilityLabel="Moderation queue">
-        <Icon name="shield-check" size={20} color={colors.primary} /><T>Moderation queue</T>
-      </Card> : null}
       <LegalLinks showAccountDeletion={false} />
 
       <Card

@@ -51,9 +51,9 @@ and reconfirmed no Play account and an ages-13+ audience. See
   verification review. Guardians control chat, receipts and optional mobile/UPI sharing and can withdraw
   account consent. Support age corrections require an administrator's verification reference and
   invalidate previous terms/guardian approval.
-- Chat and receipt/user reporting, a super-admin moderation queue,
-  content removal, posting suspension and restoration are implemented. Report retries are idempotent;
-  interrupted moderation actions can resume. In the current source, legacy member blocks are
+- Chat and receipt/user reporting, content removal, posting suspension, and restoration are
+  implemented. Application super-admins can open the web queue at `/moderation` after signing in.
+  Report retries are idempotent and interrupted moderation actions can resume. Legacy member blocks are
   inactive across chat history, unread counts, live events and pending pushes. Older clients receive
   empty block lists, and the block/unblock endpoints return HTTP 410. Receipt moderation hides a
   specific revision without changing the ledger.

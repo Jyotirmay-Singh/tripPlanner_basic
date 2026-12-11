@@ -56,7 +56,7 @@ verification service. No guardian can be approved merely to bypass this launch g
 
 ## Reports and appeals
 
-1. Open **Profile → Moderation queue** with the application administrator account.
+1. Sign in on the web with the application administrator account and open `/moderation` on the same site.
    Review open cases and failed actions awaiting retry, oldest first, with urgent child
    safety, threats and disclosure of private information escalated immediately under the
    approved safety procedure and applicable reporting duties.

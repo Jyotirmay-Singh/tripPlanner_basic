@@ -13,6 +13,9 @@ approval, or accepting Terms. Installed public APKs get the new online behavior 
 API is live. Test builds with their own review screens need a client update to remove those screens.
 See the [community access update](docs/APP_FEATURE_INVENTORY.md#community-access-update).
 
+Application super-admins can open the moderation queue by signing in on the web and visiting
+`/moderation` on the same site.
+
 ---
 
 ## 1. Getting Started

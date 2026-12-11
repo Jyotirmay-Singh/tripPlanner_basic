@@ -88,6 +88,12 @@ describe('Profile access after removing its visible tab', () => {
     expect(mockPush).toHaveBeenCalledWith('/community-settings');
   });
 
+  it('omits the Moderation queue card for the application super-admin', () => {
+    mockUser = { ...mockUser, is_super_admin: true };
+    const root = render(<Profile />);
+    expect(root.findAllByProps({ accessibilityLabel: 'Moderation queue' })).toHaveLength(0);
+  });
+
   beforeEach(() => {
     mockRefreshUserProfile.mockResolvedValue(undefined);
     mockSetStringAsync.mockResolvedValue(true);
