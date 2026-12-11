@@ -6,6 +6,8 @@ jest.mock('../../ui/CategoryBadge', () => ({ __esModule: true, default: () => nu
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import { Platform } from 'react-native';
+import { useNetInfo } from '@react-native-community/netinfo';
+import * as Crypto from 'expo-crypto';
 
 const mockRefreshRuntimeConfig = jest.fn().mockResolvedValue(undefined);
 const mockToastShow = jest.fn();
@@ -16,7 +18,10 @@ const mockExpenseCaptureActive = jest.fn(() => false);
 const mockListOutbox = jest.fn();
 let mockSearchParams: { id: string; reviewId?: string } = { id: 't1' };
 
+jest.mock('../../tokenStorage', () => ({ getStoredToken: jest.fn(), setStoredToken: jest.fn() }));
+jest.mock('expo-crypto', () => ({ randomUUID: jest.fn() }));
 jest.mock('../../api', () => ({
+  ApiError: jest.requireActual('../../api').ApiError,
   api: jest.fn(), quoteExchangeRate: jest.fn(), readExpenses: jest.fn(async (id: string) => ({ items: await require('../../api').api(`/trips/${id}/expenses`), complete: true })),
   uploadReceipt: jest.fn(),
 }));
@@ -97,9 +102,11 @@ jest.mock('../../ui', () => {
 });
 
 import AddExpense from '../../../app/trip/[id]/add-expense';
-import { api } from '../../api';
+import { api, ApiError, quoteExchangeRate, type ExchangeRateQuoteParams } from '../../api';
 
 const apiMock = api as unknown as jest.Mock;
+const networkMock = jest.mocked(useNetInfo);
+const defaultNetwork = networkMock();
 const FAMILY_TRIP = {
   id: 't1',
   name: 'Family holiday',
@@ -115,6 +122,8 @@ const FAMILY_TRIP = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(Crypto.randomUUID).mockReturnValue('559403e6-43ba-4bdf-806d-7d1f5efd2936');
+  networkMock.mockReturnValue(defaultNetwork);
   mockExpenseCaptureActive.mockReturnValue(false);
   mockCaptureExpense.mockResolvedValue(undefined);
   mockListOutbox.mockResolvedValue([]);
@@ -133,11 +142,133 @@ async function mountScreen() {
   let renderer: any;
   await act(async () => {
     renderer = TestRenderer.create(<AddExpense />);
+    mountedScreens.push(renderer);
     await Promise.resolve();
   });
   await act(async () => { await Promise.resolve(); });
   return renderer;
 }
+
+const mountedScreens: ReturnType<typeof TestRenderer.create>[] = [];
+afterEach(async () => {
+  await act(async () => mountedScreens.splice(0).forEach((screen) => screen.unmount()));
+});
+
+async function openAndroidForeignForm(post: jest.Mock, startOffline = false) {
+  mockExpenseCaptureActive.mockReturnValue(true);
+  const read = apiMock.getMockImplementation()!;
+  apiMock.mockImplementation((path: string, options?: { method?: string }) => {
+    if (options?.method === 'POST') return post(path, options);
+    if (path === '/trips/t1') return Promise.resolve({ ...FAMILY_TRIP, currency: 'AED' });
+    return read(path);
+  });
+  if (startOffline) networkMock.mockReturnValue({
+    ...defaultNetwork, isConnected: false, isInternetReachable: false,
+  } as ReturnType<typeof useNetInfo>);
+  jest.mocked(quoteExchangeRate).mockImplementation(async (input: ExchangeRateQuoteParams) => ({
+    quote_id: 'qar-aed-quote', source_amount: String(input.amount), source_currency: 'QAR',
+    target_currency: 'AED', target_amount: '101', rate: '1.01', requested_date: input.date ?? null,
+    effective_rate_date: input.date ?? null, provider: 'frankfurter_v2_blended', mode: input.mode ?? 'automatic',
+    cache_hit: false, requires_confirmation: true, stale: false, manual: input.mode === 'manual',
+    provider_sources: [], expires_at: '2099-01-01T00:00:00Z',
+  }));
+  const renderer = await mountScreen();
+  await act(async () => {
+    formControl(renderer, 'ae-currency', 'onChange').props.onChange('QAR');
+    formControl(renderer, 'ae-amount', 'onChangeText').props.onChangeText('100');
+    formControl(renderer, 'ae-desc', 'onChangeText').props.onChangeText('Airport taxi');
+    formControl(renderer, 'ae-date', 'onChangeText').props.onChangeText('10/12/2026');
+  });
+  return renderer;
+}
+
+async function approveAndroidQuote(renderer: Awaited<ReturnType<typeof mountScreen>>) {
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 440)); });
+  await act(async () => formControl(renderer, 'ae-exchange-rate-approve').props.onPress());
+}
+
+it.each(['automatic', 'manual'])('saves a QAR expense to an AED group with an approved %s rate on Android', async (mode) => {
+  const post = jest.fn().mockResolvedValue({ expense: { id: 'accepted' } });
+  const renderer = await openAndroidForeignForm(post);
+  expect(formControl(renderer, 'ae-submit').props.disabled).toBe(true);
+  expect(formControl(renderer, 'ae-submit').props.label).toBe('Save transaction');
+  expect(renderer.root.findAllByProps({ testID: 'ae-foreign-offline' })).toHaveLength(0);
+  expect(formControl(renderer, 'ae-exchange-rate-automatic').props.label).toBe('Reference rate');
+  if (mode === 'manual') {
+    await act(async () => formControl(renderer, 'ae-exchange-rate-manual').props.onPress());
+    await act(async () => formControl(renderer, 'ae-exchange-rate-manual-value', 'onChangeText').props.onChangeText('1.01'));
+  }
+  await approveAndroidQuote(renderer);
+  expect(formControl(renderer, 'ae-submit').props.disabled).toBe(false);
+  await act(async () => {
+    const { onPress } = formControl(renderer, 'ae-submit').props;
+    onPress();
+    onPress();
+  });
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(post).toHaveBeenCalledWith('/trips/t1/expenses', expect.objectContaining({
+    body: expect.objectContaining({
+      client_mutation_id: expect.any(String),
+      original_currency: 'QAR', original_amount: '100', split_member_ids: ['family-1'],
+      expected_roster: { currency: 'AED', members: [
+        { id: 'family-1', kind: 'family', family_member_ids: ['person-1', 'person-2'] },
+      ] },
+      conversion: { mode, quote_id: 'qar-aed-quote', approved: true, allow_stale: false,
+        ...(mode === 'manual' ? { manual_input_type: 'rate', manual_rate: '1.01' } : {}) },
+    }),
+  }));
+  expect(mockCaptureExpense).not.toHaveBeenCalled();
+  expect(mockToastShow).toHaveBeenCalledWith('Transaction saved', 'success');
+  expect(mockRouterBack).toHaveBeenCalledTimes(1);
+  await act(async () => renderer.unmount());
+});
+
+it('reopens rate selection on reconnect and keeps the QAR draft', async () => {
+  const post = jest.fn();
+  const renderer = await openAndroidForeignForm(post, true);
+  expect(formControl(renderer, 'ae-submit').props.label).toBe('Save on device');
+  expect(renderer.root.findByProps({ testID: 'ae-foreign-offline' })).toBeTruthy();
+  apiMock.mockClear();
+  mockRefreshRuntimeConfig.mockClear();
+  networkMock.mockReturnValue(defaultNetwork);
+  await act(async () => renderer.update(<AddExpense />));
+  expect(apiMock).toHaveBeenCalledWith('/trips/t1', expect.anything());
+  expect(mockRefreshRuntimeConfig).toHaveBeenCalled();
+  expect(formControl(renderer, 'ae-currency', 'onChange').props.value).toBe('QAR');
+  expect(formControl(renderer, 'ae-amount', 'onChangeText').props.value).toBe('100');
+  expect(formControl(renderer, 'ae-desc', 'onChangeText').props.value).toBe('Airport taxi');
+  expect(formControl(renderer, 'ae-exchange-rate-manual')).toBeTruthy();
+  expect(formControl(renderer, 'ae-submit').props.disabled).toBe(true);
+  expect(post).not.toHaveBeenCalled();
+  expect(mockCaptureExpense).not.toHaveBeenCalled();
+  await act(async () => renderer.unmount());
+});
+
+it('retries an unconfirmed foreign save with the original approved request, then confirms the budget with the same ID', async () => {
+  const post = jest.fn()
+    .mockRejectedValueOnce(new ApiError('Request timed out', { code: 'timeout' }))
+    .mockResolvedValueOnce({ requires_confirmation: true, budget_overage: 12, currency: 'AED' })
+    .mockResolvedValueOnce({ expense: { id: 'accepted' } });
+  const renderer = await openAndroidForeignForm(post);
+  await approveAndroidQuote(renderer);
+  await act(async () => formControl(renderer, 'ae-submit').props.onPress());
+  expect(mockRouterBack).not.toHaveBeenCalled();
+  expect(mockToastShow).not.toHaveBeenCalledWith('Transaction saved', 'success');
+  expect(formControl(renderer, 'ae-submit').props.label).toBe('Retry original save');
+  await act(async () => formControl(renderer, 'ae-amount', 'onChangeText').props.onChangeText('200'));
+  await act(async () => formControl(renderer, 'ae-submit').props.onPress());
+  const originalOptions = post.mock.calls[0][1];
+  expect(originalOptions.body.original_amount).toBe('100');
+  expect(post.mock.calls[1]).toEqual(['/trips/t1/expenses', originalOptions]);
+  const budget = renderer.root.findAllByType('ConfirmModal' as any)
+    .find((node: any) => node.props.visible && node.props.title === 'Budget warning');
+  await act(async () => budget!.props.actions[1].onPress());
+  expect(post.mock.calls[2]).toEqual(['/trips/t1/expenses?force=true', originalOptions]);
+  expect(mockCaptureExpense).not.toHaveBeenCalled();
+  expect(mockToastShow).toHaveBeenCalledWith('Transaction saved', 'success');
+  expect(mockRouterBack).toHaveBeenCalledTimes(1);
+  await act(async () => renderer.unmount());
+});
 
 it.each([
   ['android', false], ['android', true], ['ios', false], ['ios', true],

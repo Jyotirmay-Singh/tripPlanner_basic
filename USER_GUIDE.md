@@ -371,10 +371,11 @@ across standalone individuals, family entries, and joined app users.
    - Money fields accept signed whole numbers only, so a pasted decimal is rejected. A manual
      exchange-rate ratio may still contain decimals, while a manual final amount must be whole.
      Calculated conversions round half-up to a whole unit in the group currency.
-   - A same-currency transaction uses rate 1 and never contacts the rate service. Android builds
-     containing the offline activation update can save the original foreign amount on the device;
-     its server quote must be approved after reconnecting before the expense can sync. Web, iOS,
-     and Android builds with offline capture disabled require an online connection for conversion.
+   - A same-currency transaction uses rate 1 and never contacts the rate service. On connected
+     Android builds, approve the rate in Add Transaction and tap **Save transaction**. If you
+     save a foreign expense offline on a compatible Android build, the original amount stays
+     **Pending sync** until you approve a server quote after reconnecting. Web and iOS require
+     a connection for conversion.
    - The app checks the backend capability before allowing a foreign-currency expense. While it is
      **loading**, the app shows that it is checking. **Enabled** allows quoting and confirmation;
      **disabled** means the rollout switch is off; **unknown** means the server could not be reached

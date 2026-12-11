@@ -37,16 +37,9 @@ export function expenseCaptureActive(): boolean {
   return offlineWritesActive();
 }
 
-export function makeExpenseOutboxItem(
-  accountId: string, trip: ExpenseCaptureTrip, body: ExpenseCreatePayload,
-  clientMutationId: string = Crypto.randomUUID(), queuedAt: number = Date.now(),
-): PendingExpense {
-  const sourceCurrency = body.currency ?? body.original_currency;
-  const foreign = sourceCurrency !== trip.currency;
-  if (foreign && (body.original_amount == null || body.original_currency !== sourceCurrency
-    || body.amount != null || body.currency != null || body.conversion != null)) {
-    throw new Error('Save the foreign amount in its original currency for conversion review.');
-  }
+export function makeRetryableExpensePayload(
+  trip: ExpenseCaptureTrip, body: ExpenseCreatePayload, clientMutationId: string = Crypto.randomUUID(),
+) {
   const selected = body.split_member_ids;
   if (!Array.isArray(selected) || selected.length === 0 || new Set(selected).size !== selected.length) {
     throw new Error('Choose at least one participant.');
@@ -63,17 +56,30 @@ export function makeExpenseOutboxItem(
       family_member_ids: member.kind === 'family' ? familyMemberIds(member) : [],
     };
   });
-  const expectedRoster = { currency: trip.currency, members };
-  const payload: ExpenseCreatePayload = {
+  return {
     ...body,
     split_member_ids: [...selected],
     client_mutation_id: clientMutationId,
-    expected_roster: expectedRoster,
+    expected_roster: { currency: trip.currency, members },
   };
+}
+
+export function makeExpenseOutboxItem(
+  accountId: string, trip: ExpenseCaptureTrip, body: ExpenseCreatePayload,
+  clientMutationId: string = Crypto.randomUUID(), queuedAt: number = Date.now(),
+): PendingExpense {
+  const sourceCurrency = body.currency ?? body.original_currency;
+  const foreign = sourceCurrency !== trip.currency;
+  if (foreign && (body.original_amount == null || body.original_currency !== sourceCurrency
+    || body.amount != null || body.currency != null || body.conversion != null)) {
+    throw new Error('Save the foreign amount in its original currency for conversion review.');
+  }
+  const payload = makeRetryableExpensePayload(trip, body, clientMutationId);
+  const expectedRoster = payload.expected_roster;
   const item: PendingExpense = {
     clientMutationId, accountId, tripId: trip.id, operation: 'expense_create',
     payload, precondition: { ...expectedRoster,
-      display: capturePendingDisplay(trip, [...relevantIds]) },
+      display: capturePendingDisplay(trip, expectedRoster.members.map((member) => member.id)) },
     queuedAt, state: foreign ? 'needs_review' : 'queued',
     attemptCount: 0, nextRetryAt: null,
     lastSafeErrorCode: foreign ? 'conversion_review_needed' : null,

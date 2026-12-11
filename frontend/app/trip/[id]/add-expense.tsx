@@ -6,13 +6,13 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
-import { api, uploadReceipt } from '../../../src/api';
+import { useNetInfo } from '@react-native-community/netinfo';
+import { api, ApiError, uploadReceipt, type ExchangeRateQuote } from '../../../src/api';
 import { failedRead, loadTripReadBundle, readFailureTitle, type CompleteTrip, type ReadResult } from '../../../src/offlineReads';
 import { offlineStore } from '../../../src/offlineStore';
-import { captureExpense, expenseCaptureActive, makeExpenseOutboxItem,
+import { captureExpense, expenseCaptureActive, makeExpenseOutboxItem, makeRetryableExpensePayload,
   type ExpenseCreatePayload, type PendingExpense } from '../../../src/offlineExpenses';
 import OfflineReadStatus from '../../../src/OfflineReadStatus';
-import type { ExchangeRateQuote } from '../../../src/api';
 import { useAuth } from '../../../src/AuthContext';
 import { useTheme } from '../../../src/ThemeContext';
 import { SPACING, RADIUS, FONTS, CONTENT_MAX_WIDTH } from '../../../src/theme';
@@ -42,6 +42,17 @@ import type { ApprovedConversion } from '../../../src/ui';
 
 type Member = { id: string; name: string; kind: string; family_members: string[]; family_member_ids?: string[] };
 type Trip = { id: string; name: string; currency: string; members: Member[] };
+type ReceiptAsset = { uri: string; mimeType?: string; fileName?: string };
+type OnlineForeignSave = {
+  scope: string;
+  body: ReturnType<typeof makeRetryableExpensePayload>;
+  receipt: ReceiptAsset | null;
+  force: boolean;
+};
+type ExpenseCreateResponse = Parameters<typeof formatBudgetWarning>[0] & {
+  requires_confirmation?: boolean;
+  expense?: { id?: string };
+};
 
 export default function AddExpense() {
   const { id, reviewId } = useLocalSearchParams<{ id: string; reviewId?: string }>();
@@ -58,6 +69,9 @@ export default function AddExpense() {
   const [storedRead, setRead] = useState<ReadResult<CompleteTrip<Trip, { amount: number }, unknown, unknown, unknown>> | null>(null);
   const [readAccountId, setReadAccountId] = useState<string | null>(null);
   const formScope = useRef<string | null>(null);
+  const scope = user?.id && id ? `${user.id}:${id}:${reviewId || ''}` : null;
+  const activeScope = useRef(scope);
+  activeScope.current = scope;
   const [readAttempt, setReadAttempt] = useState(0);
   const retryRead = useCallback(() => { setReadAttempt(attempt => attempt + 1); }, []);
   const trip = readAccountId === user?.id ? storedTrip : null;
@@ -86,7 +100,7 @@ export default function AddExpense() {
   const [familyExcluded, setFamilyExcluded] = useState<Record<string, string[]>>({});
   // Phase 22 — EXACT: person-level rows (seeded once from the roster; the editor owns display state).
   const [exactRows, setExactRows] = useState<ExactRow[]>([]);
-  const [receiptAsset, setReceiptAsset] = useState<{ uri: string; mimeType?: string; fileName?: string } | null>(null);
+  const [receiptAsset, setReceiptAsset] = useState<ReceiptAsset | null>(null);
   const [viewerOpen, setViewerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
@@ -95,6 +109,9 @@ export default function AddExpense() {
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [receiptWarn, setReceiptWarn] = useState(false);
   const [budgetWarn, setBudgetWarn] = useState<string | null>(null);
+  const onlineBudgetSave = useRef<OnlineForeignSave | null>(null);
+  const [onlineRetry, setOnlineRetry] = useState<OnlineForeignSave | null>(null);
+  const [quoteAttempt, setQuoteAttempt] = useState(0);
   const [approvedConversion, setApprovedConversion] = useState<ApprovedConversion | null>(null);
   const [previewCanonicalAmount, setPreviewCanonicalAmount] = useState<number | null>(null);
   const handleApprovalChange = useCallback((value: ApprovedConversion | null) => {
@@ -104,14 +121,22 @@ export default function AddExpense() {
     setPreviewCanonicalAmount(quote ? Number(quote.target_amount) : null);
   }, []);
 
+  const captureEnabled = expenseCaptureActive();
+  const network = useNetInfo();
+  const networkOffline = captureEnabled && (network.isConnected === false || network.isInternetReachable === false);
+  const wasNetworkOffline = useRef(networkOffline);
   useEffect(() => {
-    void refreshRuntimeConfig().catch(() => {});
-  }, [refreshRuntimeConfig]);
+    if (wasNetworkOffline.current && !networkOffline) retryRead();
+    wasNetworkOffline.current = networkOffline;
+  }, [networkOffline, retryRead]);
 
   useEffect(() => {
-    if (!user?.id || !id) return;
+    if (!networkOffline) void refreshRuntimeConfig().catch(() => {});
+  }, [refreshRuntimeConfig, sessionMode, readAttempt, networkOffline]);
+
+  useEffect(() => {
+    if (!user?.id || !scope) return;
     let active = true;
-    const scope = `${user.id}:${id}:${reviewId || ''}`;
     const newScope = formScope.current !== scope;
     if (newScope) {
       formScope.current = scope;
@@ -119,6 +144,7 @@ export default function AddExpense() {
       setAmount(''); setDesc(''); setNoteDraft(''); setReceiptAsset(null);
       setPaidBy(null); setSplitSel([]); setExactRows([]);
       setReviewItem(null); setReviewError(null); draftRef.current = null;
+      onlineBudgetSave.current = null; setBudgetWarn(null); setOnlineRetry(null);
     }
     void loadTripReadBundle<Trip, { amount: number }, unknown, unknown, unknown>(
       user.id, id, sessionMode === 'offline' && readAttempt === 0,
@@ -127,7 +153,13 @@ export default function AddExpense() {
         if (!active) return;
         setReadAccountId(user.id);
         setRead(result);
-        if (!result.data) { formScope.current = null; setTrip(null); return; }
+        if (!result.data) {
+          if (newScope || result.authoritativeError) {
+            formScope.current = null;
+            setTrip(null);
+          }
+          return;
+        }
         const t = result.data.trip;
         setTrip(t);
         if (newScope) setExpenseCurrency(t.currency || 'INR');
@@ -189,16 +221,29 @@ export default function AddExpense() {
       })
       .catch((error: unknown) => {
         if (active) {
-          formScope.current = null;
+          if (newScope) formScope.current = null;
           setReadAccountId(user.id);
           setRead(failedRead(error));
         }
       });
     return () => { active = false; };
-  }, [id, reviewId, user?.id, sessionMode, readAttempt]);
+  }, [id, reviewId, user?.id, scope, sessionMode, readAttempt]);
 
   const offlineView = sessionMode === 'offline' || read?.source === 'cache';
-  const localCapture = expenseCaptureActive();
+  const isForeign = !!trip && expenseCurrency !== trip.currency;
+  const foreignOffline = networkOffline || sessionMode === 'offline' || read?.failure === 'offline'
+    || (read?.source === 'cache' && !read.failure);
+  const liveForeignCreate = isForeign && !reviewId && !foreignOffline && read?.source === 'live';
+  const localCapture = captureEnabled && (!isForeign || !!reviewId || foreignOffline);
+  const showExchangeRate = !localCapture && (!isForeign || (liveForeignCreate && multiCurrencyExpensesEnabled));
+  const saveNeedsLiveRead = !localCapture && (offlineView || (isForeign && !liveForeignCreate));
+  const currencyBlocked = isForeign && !localCapture && multiCurrencyCapability !== 'enabled';
+  const conversionPending = isForeign && !localCapture && !approvedConversion;
+  useEffect(() => {
+    if (showExchangeRate) return;
+    setApprovedConversion(null);
+    setPreviewCanonicalAmount(null);
+  }, [showExchangeRate]);
 
   const applyAsset = (r: ImagePicker.ImagePickerResult) => {
     if (!r.canceled && r.assets[0]?.uri) {
@@ -219,12 +264,78 @@ export default function AddExpense() {
   const note = normalizeExpenseNote(noteDraft);
   const noteTooLong = expenseNoteLength(note) > EXPENSE_NOTE_LIMIT;
 
+  const finishOnlineSave = async (expenseId: string | undefined, receipt: ReceiptAsset | null) => {
+    if (receipt && expenseId) {
+      try {
+        await uploadReceipt(id, expenseId, receipt);
+      } catch (error) {
+        toast.show(error instanceof Error ? error.message : 'Saved, but the receipt upload failed.', 'error');
+      }
+    }
+    router.back();
+  };
+
+  const sendOnlineForeignSave = async (request: OnlineForeignSave) => {
+    const qs = request.force ? '?force=true' : '';
+    let expenseId: string;
+    try {
+      const result = await api<ExpenseCreateResponse>(`/trips/${id}/expenses${qs}`, {
+        method: 'POST', body: request.body, timeoutMs: 12_000,
+      });
+      if (activeScope.current !== request.scope) return;
+      if (result.requires_confirmation) {
+        setOnlineRetry(null);
+        onlineBudgetSave.current = { ...request, force: true };
+        setBudgetWarn(formatBudgetWarning(result));
+        return;
+      }
+      if (typeof result.expense?.id !== 'string' || !result.expense.id) throw new Error('Missing expense ID');
+      expenseId = result.expense.id;
+    } catch (error) {
+      if (activeScope.current !== request.scope) return;
+      const status = error instanceof ApiError ? error.status ?? 0 : 0;
+      const outcomeUnknown = !(error instanceof ApiError)
+        || error.code === 'network' || error.code === 'timeout' || error.code === 'aborted'
+        || status === 408 || status === 429 || (status >= 500 && error.detailCode !== 'expense_retry_unavailable');
+      setOnlineRetry(outcomeUnknown ? request : null);
+      if (outcomeUnknown) {
+        toast.show('Could not confirm the save. Retry when connected.', 'error');
+      } else if (error instanceof ApiError) {
+        if (error.detailCode === 'conversion_confirmation_required') {
+          setApprovedConversion(null);
+          setQuoteAttempt((attempt) => attempt + 1);
+        }
+        toast.show(error.detailCode === 'expense_retry_unavailable'
+          ? 'The server cannot confirm retry-safe saves right now. Try again shortly.' : error.message, 'error');
+      }
+      return;
+    }
+    setOnlineRetry(null);
+    toast.show('Transaction saved', 'success');
+    await finishOnlineSave(expenseId, request.receipt);
+  };
+
+  const retryOnlineForeignSave = async (request: OnlineForeignSave) => {
+    if (savingRef.current || scope !== request.scope) return;
+    if (foreignOffline || read?.source !== 'live') {
+      setOnlineRetry(request);
+      return;
+    }
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      await sendOnlineForeignSave(request);
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  };
+
   const submit = async (force = false, withoutReceipt = false) => {
     if (!isCategoryName(cat)) { toast.show('Choose an approved category before saving.', 'error'); return; }
     if (savingRef.current || noteTooLong) return;
-    if (offlineView && !localCapture) return toast.show('Connect to save this transaction.', 'error');
-    if (!trip || !paidBy) return;
-    const isForeign = expenseCurrency !== trip.currency;
+    if (saveNeedsLiveRead) return toast.show('Connect to save this transaction.', 'error');
+    if (!scope || !trip || !paidBy) return;
     if (reviewId && !reviewItem) return toast.show('This pending expense could not be found.', 'error');
     if (reviewId && !localCapture) return toast.show('Connect to review this pending expense.', 'error');
     if (localCapture && receiptAsset && !withoutReceipt) { setReceiptWarn(true); return; }
@@ -258,6 +369,8 @@ export default function AddExpense() {
     setSaving(true);
     try {
       const originalCurrencyFields = multiCurrencyExpensesEnabled || (localCapture && isForeign);
+      const retryableOnline = captureEnabled && liveForeignCreate;
+      const explicitSplit = localCapture || retryableOnline;
       const amountFields = createExpenseAmountFields({
         multiCurrencyEnabled: originalCurrencyFields,
         originalAmount: a,
@@ -278,7 +391,7 @@ export default function AddExpense() {
         body = {
           ...amountFields, category: cat, description: desc, date, time: time || null,
           paid_by_member_id: paidBy,
-          split_member_ids: localCapture ? selectedExact : Object.keys(shares),
+          split_member_ids: explicitSplit ? selectedExact : Object.keys(shares),
           split_mode: 'EXACT',
           weight_snapshots: null,
           family_participants: null,
@@ -288,7 +401,7 @@ export default function AddExpense() {
             ? undefined : rowsToCustomAmounts(exactRows),
         };
       } else {
-        if (localCapture && splitSel.length === 0) {
+        if (explicitSplit && splitSel.length === 0) {
           return toast.show('Choose at least one participant.', 'error');
         }
         const allSelected = trip.members.length > 0 && splitSel.length === trip.members.length;
@@ -307,7 +420,7 @@ export default function AddExpense() {
         body = {
           ...amountFields, category: cat, description: desc, date, time: time || null,
           paid_by_member_id: paidBy,
-          split_member_ids: localCapture ? [...splitSel] : allSelected ? [] : splitSel,
+          split_member_ids: explicitSplit ? [...splitSel] : allSelected ? [] : splitSel,
           split_mode: splitMode,
           weight_snapshots: null,
           family_participants: buildFamilyParticipants(trip.members, splitSel, splitMode, familyExcluded),
@@ -326,21 +439,17 @@ export default function AddExpense() {
         }
         return;
       }
+      if (retryableOnline) {
+        await sendOnlineForeignSave({ scope, body: makeRetryableExpensePayload(trip, body), receipt: receiptAsset, force });
+        return;
+      }
       const qs = force ? '?force=true' : '';
       const res = await api<any>(`/trips/${id}/expenses${qs}`, { method: 'POST', body });
       if (res.requires_confirmation) {
         setSaving(false);
         return setBudgetWarn(formatBudgetWarning(res));
       }
-      const newId = res.expense?.id;
-      if (receiptAsset && newId) {
-        try {
-          await uploadReceipt(id, newId, receiptAsset);
-        } catch (e: any) {
-          toast.show(e.message || 'Saved, but the receipt upload failed.', 'error');
-        }
-      }
-      router.back();
+      await finishOnlineSave(res.expense?.id, receiptAsset);
     } catch (e: any) {
       toast.show(localCapture
         ? e?.message?.startsWith('Expense sync needs a connection')
@@ -377,9 +486,6 @@ export default function AddExpense() {
   const hasAllocationPreview = Number.isFinite(enteredAmount) && enteredAmount !== 0;
   const parsedAmount = hasAllocationPreview ? enteredAmount : 0;
   const exactRec = reconcile(exactRows, parsedAmount, expenseCurrency);
-  const isForeign = expenseCurrency !== trip.currency;
-  const currencyBlocked = isForeign && !localCapture && multiCurrencyCapability !== 'enabled';
-  const conversionPending = isForeign && !localCapture && multiCurrencyExpensesEnabled && !approvedConversion;
   const canonicalPreview = isForeign ? previewCanonicalAmount : parsedAmount;
   const amountPrecisionIssue = currencyPrecisionIssue(amount, expenseCurrency);
 
@@ -387,7 +493,7 @@ export default function AddExpense() {
     <>
       <FormScreen>
           <View style={{ width: '100%', maxWidth: CONTENT_MAX_WIDTH, gap: SPACING.md }}>
-            {read ? <OfflineReadStatus result={read} /> : null}
+          {read ? <OfflineReadStatus result={read} onRetry={retryRead} /> : null}
             {reviewError ? <T variant="caption" color={colors.warning} testID="ae-review-note">{reviewError}</T> : null}
             <CurrencyPicker
               testID="ae-currency"
@@ -396,7 +502,7 @@ export default function AddExpense() {
               onChange={(value) => { setExpenseCurrency(value); setAmountError(null); }}
               helper={`Official group currency: ${trip.currency}`}
             />
-            {localCapture && isForeign ? (
+            {isForeign && localCapture ? (
               <T variant="caption" color={colors.warning} testID="ae-foreign-offline">
                 Conversion review needed after reconnecting.
               </T>
@@ -500,8 +606,9 @@ export default function AddExpense() {
               <TimeField testID="ae-time" label="Time" value={time} onChange={setTime} containerStyle={{ flex: 1 }} />
             </View>
 
-            {!localCapture && (multiCurrencyCapability === 'enabled' || !isForeign) ? (
+            {showExchangeRate ? (
               <ExchangeRatePanel
+                key={quoteAttempt}
                 testID="ae-exchange-rate"
                 enabled={multiCurrencyExpensesEnabled && !offlineView}
                 amount={amount}
@@ -658,7 +765,20 @@ export default function AddExpense() {
 
             <ReceiptViewer uri={receiptAsset?.uri ?? null} visible={viewerOpen} onClose={() => setViewerOpen(false)} />
 
-            <Button label={localCapture ? 'Save on device' : 'Save transaction'} icon="check" onPress={() => submit(false)} loading={saving} disabled={noteTooLong || (offlineView && !localCapture) || (!!reviewId && !localCapture) || !!amountPrecisionIssue || currencyBlocked || conversionPending || (splitMode === 'EXACT' && !exactRec.isValid)} fullWidth size="lg" testID="ae-submit" style={{ marginTop: SPACING.sm }} />
+            {onlineRetry ? (
+              <T variant="caption" color={colors.warning}>The server may have received this transaction. Retry the original save to confirm.</T>
+            ) : null}
+            <Button
+              label={onlineRetry ? 'Retry original save' : localCapture ? 'Save on device' : 'Save transaction'}
+              icon="check"
+              onPress={() => onlineRetry ? retryOnlineForeignSave(onlineRetry) : submit(false)}
+              loading={saving}
+              disabled={onlineRetry
+                ? foreignOffline || read?.source !== 'live'
+                : noteTooLong || saveNeedsLiveRead || (!!reviewId && !localCapture)
+                  || !!amountPrecisionIssue || currencyBlocked || conversionPending || (splitMode === 'EXACT' && !exactRec.isValid)}
+              fullWidth size="lg" testID="ae-submit" style={{ marginTop: SPACING.sm }}
+            />
           </View>
       </FormScreen>
 
@@ -678,10 +798,16 @@ export default function AddExpense() {
         visible={!!budgetWarn}
         title="Budget warning"
         message={budgetWarn || undefined}
-        onRequestClose={() => setBudgetWarn(null)}
+        onRequestClose={() => { onlineBudgetSave.current = null; setBudgetWarn(null); }}
         actions={[
-          { label: 'Cancel', variant: 'cancel', onPress: () => setBudgetWarn(null) },
-          { label: 'Save anyway', variant: 'primary', onPress: () => { setBudgetWarn(null); submit(true); } },
+          { label: 'Cancel', variant: 'cancel', onPress: () => { onlineBudgetSave.current = null; setBudgetWarn(null); } },
+          { label: 'Save anyway', variant: 'primary', onPress: () => {
+            const request = onlineBudgetSave.current;
+            onlineBudgetSave.current = null;
+            setBudgetWarn(null);
+            if (request) void retryOnlineForeignSave(request);
+            else void submit(true);
+          } },
         ]}
       />
     </>
