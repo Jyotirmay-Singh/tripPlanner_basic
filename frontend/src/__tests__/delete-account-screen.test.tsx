@@ -1,253 +1,274 @@
 /* eslint-disable import/first, @typescript-eslint/no-require-imports */
 import React from 'react';
-import TestRenderer, { act } from 'react-test-renderer';
+import { Linking } from 'react-native';
+import TestRenderer, { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 const mockGetImpact = jest.fn();
 const mockDeleteAccount = jest.fn();
 const mockFinalize = jest.fn();
-const mockPush = jest.fn();
-const mockReset = jest.fn();
-const mockToast = jest.fn();
+let mockUser: { id: string } | null;
 
-jest.mock('expo-router', () => {
-  const R = require('react');
-  return {
-    useRouter: () => ({ push: mockPush }),
-    useFocusEffect: (callback: () => void) => R.useEffect(callback, [callback]),
-  };
-});
 jest.mock('../api', () => ({
-  getAccountDeletionImpact: (...args: any[]) => mockGetImpact(...args),
-  deleteAccount: (...args: any[]) => mockDeleteAccount(...args),
+  getAccountDeletionImpact: (...args: unknown[]) => mockGetImpact(...args),
+  deleteAccount: (...args: unknown[]) => mockDeleteAccount(...args),
 }));
 jest.mock('../AuthContext', () => ({
-  useAuth: () => ({ finalizeAccountDeletion: mockFinalize }),
-}));
-jest.mock('../authNav', () => ({
-  AUTH_LOGIN_HREF: '/(auth)/login',
-  navResetTo: (...args: any[]) => mockReset(...args),
+  useAuth: () => ({ user: mockUser, finalizeAccountDeletion: mockFinalize }),
 }));
 jest.mock('../ThemeContext', () => ({
   useTheme: () => ({
-    colors: {
-      surface: '#fff', surfaceMuted: '#f4f5f4', border: '#d5dad7', primary: '#176b55',
-      danger: '#b42318', warning: '#b26a00', success: '#18794e', textMuted: '#66736e',
-    },
+    colors: { border: '#d5dad7', danger: '#b42318', warning: '#b26a00' },
   }),
 }));
 jest.mock('../T', () => {
   const R = require('react');
   return { __esModule: true, default: (props: any) => R.createElement('T', props, props.children) };
 });
-jest.mock('../Badge', () => {
-  const R = require('react');
-  return { __esModule: true, default: (props: any) => R.createElement('Badge', props) };
-});
-jest.mock('../ConfirmModal', () => {
-  const R = require('react');
-  return { __esModule: true, default: (props: any) => R.createElement('ConfirmModal', props) };
-});
 jest.mock('../ui', () => {
   const R = require('react');
   const stub = (name: string) => (props: any) => R.createElement(name, props, props.children);
-  return {
-    Button: stub('Button'), Card: stub('Card'), Icon: stub('Icon'), Input: stub('Input'),
-    Screen: stub('Screen'), SegmentedControl: stub('SegmentedControl'),
-    SkeletonCard: stub('SkeletonCard'), useToast: () => ({ show: mockToast }),
-  };
+  return { Button: stub('Button'), Card: stub('Card'), Icon: stub('Icon'), Input: stub('Input'), Screen: stub('Screen') };
 });
 
-import DeleteAccountScreen from '../DeleteAccountScreen';
+import DeleteAccountScreen from '../../app/delete-account';
+import type { AccountDeletionImpact, TripDeletionImpact } from '../api';
+import { SUPPORT_EMAIL } from '../communitySafety';
 
-
-const IMPACT = {
+const CLEAR_IMPACT: AccountDeletionImpact = {
   account_deletion_allowed: true,
   blockers: [],
   defaults: { trip_action: 'keep' },
-  privacy: {
-    deleted: ['Login credentials and private account details'],
-    retained: ['Trip names and financial history'],
-  },
-  trips: [
-    {
-      trip_id: 'unsettled', trip_name: 'Goa', currency: 'INR',
-      identity: {
-        type: 'individual', member_id: 'm1', member_name: 'Ada', family_id: null,
-        family_name: null, family_member_id: null,
-      },
-      position: '-13', family_position: null, unsettled_family_members: [],
-      settled: false, leave_eligible: false, dissolve_family_eligible: false,
-      requires_family_dissolution: false, available_actions: ['keep'], default_action: 'keep',
-      active_payment_blocker: false,
-      ownership: {
-        is_owner: false, transfer_required: false, successor: null,
-        requires_trip_deletion: false,
-      },
-      blockers: [{
-        code: 'membership_unsettled', message: 'Settle first.',
-        resolution: 'settle_up', actions: ['leave', 'dissolve_family'],
-      }],
-    },
-    {
-      trip_id: 'family', trip_name: 'Colombo', currency: 'LKR',
-      identity: {
-        type: 'family_member', member_id: 'f1', member_name: 'Ada', family_id: 'f1',
-        family_name: 'Shah family', family_member_id: 'p1',
-      },
-      position: '0', family_position: '0', unsettled_family_members: [], settled: true,
-      leave_eligible: true, dissolve_family_eligible: true, requires_family_dissolution: false,
-      available_actions: ['keep', 'leave', 'dissolve_family'], default_action: 'keep',
-      active_payment_blocker: false,
-      ownership: {
-        is_owner: true, transfer_required: true,
-        successor: { user_id: 'u2', name: 'Bea' }, requires_trip_deletion: false,
-      },
-      blockers: [],
-    },
-  ],
+  privacy: { deleted: [], retained: [] },
+  trips: [],
 };
 
+const UNSETTLED_TRIP: TripDeletionImpact = {
+  trip_id: 'unsettled',
+  trip_name: 'South India',
+  currency: 'INR',
+  identity: { type: 'individual', member_id: 'm1', member_name: 'Ada' },
+  position: '5678',
+  family_position: null,
+  unsettled_family_members: [],
+  settled: false,
+  leave_eligible: false,
+  dissolve_family_eligible: false,
+  requires_family_dissolution: false,
+  available_actions: ['keep'],
+  default_action: 'keep',
+  active_payment_blocker: false,
+  ownership: { is_owner: false, transfer_required: false, successor: null, requires_trip_deletion: false },
+  blockers: [{ code: 'membership_unsettled', message: 'Settle first.', resolution: 'settle_up', actions: ['leave'] }],
+};
 
-async function mount(impact: any = IMPACT) {
+const BLOCKED_IMPACT: AccountDeletionImpact = {
+  ...CLEAR_IMPACT,
+  account_deletion_allowed: false,
+  blockers: [
+    {
+      code: 'owner_trip_requires_deletion',
+      message: 'Delete Something before deleting the account.',
+      resolution: 'delete_trip_first',
+      actions: ['delete_account'],
+    },
+    {
+      code: 'active_payment_attempt',
+      message: 'Resolve the active UPI payment in Goa first.',
+      resolution: 'resolve_payment',
+      actions: ['delete_account'],
+    },
+  ],
+  trips: [{
+    ...UNSETTLED_TRIP,
+    trip_id: 'owned',
+    trip_name: 'Something',
+    position: '0',
+    settled: true,
+    ownership: { is_owner: true, transfer_required: false, successor: null, requires_trip_deletion: true },
+    blockers: [],
+  }, UNSETTLED_TRIP],
+};
+
+let renderer: ReactTestRenderer;
+
+function mount(impact = CLEAR_IMPACT) {
   mockGetImpact.mockResolvedValue(impact);
-  let renderer: any;
-  await act(async () => {
-    renderer = TestRenderer.create(<DeleteAccountScreen />);
-    await Promise.resolve();
-    await Promise.resolve();
-  });
-  return renderer;
+  act(() => { renderer = TestRenderer.create(<DeleteAccountScreen />); });
+  return renderer.root;
 }
 
+function byTestId(root: ReactTestInstance, id: string) {
+  return root.findAll((node) => node.props.testID === id)[0];
+}
+
+function enterConfirmation(root: ReactTestInstance, value: string) {
+  act(() => byTestId(root, 'delete-account-confirmation').props.onChangeText(value));
+}
+
+function continueButton(root: ReactTestInstance) {
+  return byTestId(root, 'delete-account-continue');
+}
+
+async function pressContinue(root: ReactTestInstance) {
+  await act(async () => { continueButton(root).props.onPress(); });
+}
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  mockDeleteAccount.mockResolvedValue({ ok: true });
-  mockFinalize.mockResolvedValue(undefined);
+  jest.resetAllMocks();
+  mockUser = { id: 'u1' };
 });
 
-
-it('shows one warning above the confirmation controls when no groups are linked', async () => {
-  const { root } = await mount({ ...IMPACT, trips: [] });
-  const copy = root.findAllByType('T' as any).map((row: any) => row.props.children);
-
-  expect(copy).toEqual(['Account deletion is permanent. Shared group history may remain.']);
-  expect(root.findAllByProps({ testID: 'delete-account-toggle-groups' })).toHaveLength(0);
-  expect(root.findByProps({ testID: 'delete-account-confirmation' }).props.label).toBe('Type DELETE to continue');
+afterEach(() => {
+  act(() => renderer.unmount());
+  jest.restoreAllMocks();
 });
 
+it('checks only after entering exact uppercase DELETE and tapping Continue', async () => {
+  const root = mount();
+  expect(continueButton(root).props.disabled).toBe(true);
+  for (const value of ['delete', 'DELETE ']) {
+    enterConfirmation(root, value);
+    expect(continueButton(root).props.disabled).toBe(true);
+    await pressContinue(root);
+  }
+  expect(mockGetImpact).not.toHaveBeenCalled();
 
-it('starts with settled groups collapsed and remembers group choices', async () => {
-  const { root } = await mount({
-    ...IMPACT,
-    trips: [{ ...IMPACT.trips[1], ownership: IMPACT.trips[0].ownership }],
+  enterConfirmation(root, 'DELETE');
+  expect(continueButton(root).props.disabled).toBe(false);
+  expect(mockGetImpact).not.toHaveBeenCalled();
+  await pressContinue(root);
+
+  expect(mockGetImpact).toHaveBeenCalledTimes(1);
+  expect(root.findAll((node) => node.type === 'T' && node.props.accessibilityRole === 'header')[0].props.children)
+    .toBe('No blockers found');
+  expect(byTestId(root, 'delete-account-support')).toBeDefined();
+});
+
+it('shows all account blockers and the unsettled balance without deleting or signing out', async () => {
+  const root = mount(BLOCKED_IMPACT);
+  enterConfirmation(root, 'DELETE');
+  expect(continueButton(root).props.disabled).toBe(false);
+  await pressContinue(root);
+
+  const result = byTestId(root, 'delete-account-result');
+  const copy = result.findAll((row) => row.type === 'T').map((row) => row.props.children);
+  expect(copy).toEqual(expect.arrayContaining([
+    'What’s blocking deletion',
+    'Delete Something before deleting the account.',
+    'No linked account can take ownership of this group.',
+    'Resolve the active UPI payment in Goa first.',
+  ]));
+  const unsettled = byTestId(result, 'delete-account-unsettled');
+  expect(unsettled.findAll((row) => row.type === 'T').map((row) => [row.props.children].flat().join('')))
+    .toEqual(expect.arrayContaining([
+      'If you keep these groups, tell Support you understand that unsettled balances may remain.',
+      'South India',
+      'Your position INR +5,678',
+    ]));
+  expect(mockGetImpact).toHaveBeenCalledTimes(1);
+  expect(mockDeleteAccount).not.toHaveBeenCalled();
+  expect(mockFinalize).not.toHaveBeenCalled();
+});
+
+it('rechecks on the next tap and lets the user retry a failed check', async () => {
+  const root = mount();
+  mockGetImpact.mockResolvedValueOnce(BLOCKED_IMPACT).mockRejectedValueOnce(new Error('Network error'));
+  enterConfirmation(root, 'DELETE');
+  await pressContinue(root);
+  expect(byTestId(root, 'delete-account-result')).toBeDefined();
+  await pressContinue(root);
+
+  expect(byTestId(root, 'delete-account-result')).toBeUndefined();
+  const error = byTestId(root, 'delete-account-check-error');
+  expect(error.props.accessibilityRole).toBe('alert');
+  expect(error.props.children).toContain('tap Continue to try again');
+  expect(continueButton(root).props.disabled).toBe(false);
+  expect(byTestId(root, 'delete-account-support')).toBeDefined();
+
+  await pressContinue(root);
+  expect(mockGetImpact).toHaveBeenCalledTimes(3);
+  expect(byTestId(root, 'delete-account-check-error')).toBeUndefined();
+  expect(root.findAll((node) => node.type === 'T' && node.props.accessibilityRole === 'header')[0].props.children)
+    .toBe('No blockers found');
+});
+
+it('names the linked groups when the server summarizes multiple pending payments', async () => {
+  const root = mount({
+    ...BLOCKED_IMPACT,
+    blockers: [{
+      ...BLOCKED_IMPACT.blockers[1],
+      message: 'Resolve the active UPI payment in your linked groups first.',
+    }],
+    trips: [UNSETTLED_TRIP, { ...UNSETTLED_TRIP, trip_id: 'goa', trip_name: 'Goa' }]
+      .map((trip) => ({ ...trip, settled: true, position: '0', active_payment_blocker: true })),
   });
-  const toggle = () => root.findByProps({ testID: 'delete-account-toggle-groups' });
-  const choice = () => root.findByProps({ testIDPrefix: 'deletion-trip-family-action' });
-  expect(toggle().props.label).toBe('Review groups (1)');
-  expect(root.findAllByProps({ testID: 'deletion-trip-family' })).toHaveLength(0);
+  enterConfirmation(root, 'DELETE');
+  await pressContinue(root);
 
-  act(() => toggle().props.onPress());
-  expect(choice().props.value).toBe('keep');
-  expect(root.findAllByProps({ testID: 'deletion-trip-family-family-position' })).toHaveLength(0);
-  act(() => choice().props.onChange('leave'));
-  act(() => toggle().props.onPress());
-  act(() => toggle().props.onPress());
-  expect(choice().props.value).toBe('leave');
+  const copy = byTestId(root, 'delete-account-result').findAll((node) => node.type === 'T')
+    .map((row) => row.props.children);
+  expect(copy).toEqual(expect.arrayContaining([
+    'Resolve the active UPI payment in your linked groups first.',
+    'Goa',
+    'South India',
+  ]));
 });
 
-
-it('keeps every trip by default and requires acknowledgement plus uppercase DELETE', async () => {
-  const renderer = await mount();
-  const review = () => renderer.root.findByProps({ testID: 'delete-account-review-final' });
-  expect(review().props.disabled).toBe(true);
-  expect(renderer.root.findByProps({ testID: 'deletion-trip-unsettled-position' }).props.children)
-    .toBe('INR -13');
-  expect(renderer.root.findAllByProps({ testIDPrefix: 'deletion-trip-unsettled-action' }))
-    .toHaveLength(0);
-  expect(renderer.root.findByProps({ testID: 'deletion-trip-family-ownership' }))
-    .toBeDefined();
-
-  act(() => renderer.root.findByProps({ testID: 'delete-account-confirmation' })
-    .props.onChangeText('delete'));
-  expect(review().props.disabled).toBe(true);
-  act(() => renderer.root.findByProps({ testID: 'delete-account-confirmation' })
-    .props.onChangeText('DELETE'));
-  expect(review().props.disabled).toBe(true);
-
-  const acknowledgement = renderer.root.findByProps({ testID: 'delete-account-unsettled-ack' });
-  expect(acknowledgement.props.accessibilityRole).toBe('checkbox');
-  act(() => acknowledgement.props.onPress());
-  expect(review().props.disabled).toBe(false);
-
-  act(() => renderer.root.findByProps({ testIDPrefix: 'deletion-trip-family-action' })
-    .props.onChange('dissolve_family'));
-  act(() => review().props.onPress());
-  const modal = renderer.root.findByType('ConfirmModal' as any);
-  expect(modal.props.visible).toBe(true);
-  expect(modal.props.title).toBe('Permanently delete account?');
-  expect(modal.props.message).toBeUndefined();
-
-  await act(async () => {
-    modal.props.actions[1].onPress();
-    await Promise.resolve();
-    await Promise.resolve();
-  });
-
-  expect(mockDeleteAccount).toHaveBeenCalledWith({
-    confirmation: 'DELETE',
-    acknowledge_unsettled: true,
-    trip_actions: [
-      { trip_id: 'unsettled', action: 'keep' },
-      { trip_id: 'family', action: 'dissolve_family' },
-    ],
-  });
-  expect(mockFinalize).toHaveBeenCalledTimes(1);
-  expect(mockReset).toHaveBeenCalledWith(expect.anything(), '/(auth)/login');
-});
-
-
-it('shows the next server blocker and keeps deletion disabled', async () => {
-  const renderer = await mount({
-    ...IMPACT,
-    account_deletion_allowed: false,
-    blockers: [
-      { code: 'owner_trip_requires_deletion', message: 'Delete Goa first.',
-        resolution: 'delete_trip_first', actions: ['delete_account'] },
-      { code: 'active_payment_attempt', message: 'Resolve payment first.',
-        resolution: 'resolve_payment', actions: ['delete_account'] },
-    ],
-  });
-  act(() => renderer.root.findByProps({ testID: 'delete-account-confirmation' })
-    .props.onChangeText('DELETE'));
-  act(() => renderer.root.findByProps({ testID: 'delete-account-unsettled-ack' }).props.onPress());
-
-  const blockers = renderer.root.findByProps({ testID: 'delete-account-blockers' });
-  expect(blockers.findAllByType('T' as any).map((row: any) => row.props.children))
-    .toEqual(['Resolve first', 'Resolve payment first.']);
-  expect(renderer.root.findByProps({ testID: 'delete-account-review-final' }).props.disabled)
-    .toBe(true);
-});
-
-
-it('explains an unpayable residual on the trip review card without a settle action', async () => {
-  const value = {
-    ...IMPACT,
+it('shows a balance that needs group-admin review without presenting a missing amount as zero', async () => {
+  const root = mount({
+    ...CLEAR_IMPACT,
     trips: [{
-      ...IMPACT.trips[0], position: '0',
+      ...UNSETTLED_TRIP,
+      position: null,
       blockers: [{
-        code: 'ledger_reconciliation_required',
-        message: 'Ask a trip admin to reconcile the ledger before leaving.',
+        code: 'ledger_reconciliation_required', message: 'Reconcile the ledger.',
         resolution: 'none', actions: ['leave', 'dissolve_family'],
       }],
     }],
-  };
-  const renderer = await mount(value);
+  });
+  enterConfirmation(root, 'DELETE');
+  await pressContinue(root);
 
-  expect(renderer.root.findAllByProps({ testID: 'deletion-trip-unsettled-position' }))
-    .toHaveLength(0);
-  expect(renderer.root.findAllByType('T' as any).some((row: any) =>
-    row.props.children === 'Ask a group admin to review the balance.')).toBe(true);
-  expect(renderer.root.findAllByProps({ testID: 'deletion-trip-unsettled-settle_up' }))
-    .toHaveLength(0);
+  const result = byTestId(root, 'delete-account-result');
+  const copy = result.findAll((row) => row.type === 'T').map((row) => row.props.children);
+  expect(copy).toContain('Ask a group admin to review the balance.');
+  expect(copy).not.toContain('No blockers found');
+  expect(copy.flat()).not.toContain('Your position ');
+});
+
+it('prevents duplicate checks and cancels the account review when the signed-in user changes', async () => {
+  const root = mount();
+  mockGetImpact.mockImplementation(() => new Promise(() => {}));
+  enterConfirmation(root, 'DELETE');
+  act(() => {
+    const press = continueButton(root).props.onPress;
+    press();
+    press();
+  });
+  expect(continueButton(root).props.loading).toBe(true);
+  expect(mockGetImpact).toHaveBeenCalledTimes(1);
+  const signal = mockGetImpact.mock.calls[0][0] as AbortSignal;
+
+  mockUser = { id: 'u2' };
+  act(() => renderer.update(<DeleteAccountScreen />));
+  expect(signal.aborted).toBe(true);
+  expect(continueButton(renderer.root).props.disabled).toBe(true);
+  expect(continueButton(renderer.root).props.loading).toBe(false);
+});
+
+it('opens the Support request page and shows email instructions if the link fails', async () => {
+  const openURL = jest.spyOn(Linking, 'openURL').mockRejectedValueOnce(new Error('No handler')).mockResolvedValueOnce(undefined);
+  const root = mount();
+  const pressSupport = async () => {
+    await act(async () => { byTestId(root, 'delete-account-support').props.onPress(); });
+  };
+  await pressSupport();
+
+  expect(openURL).toHaveBeenCalledWith('https://tripsplitter-web.vercel.app/account-deletion');
+  const error = byTestId(root, 'delete-account-support-error');
+  expect(error.props.children.join('')).toContain(`Email ${SUPPORT_EMAIL} from your registered Gmail`);
+  expect(mockGetImpact).not.toHaveBeenCalled();
+
+  await pressSupport();
+  expect(byTestId(root, 'delete-account-support-error')).toBeUndefined();
 });

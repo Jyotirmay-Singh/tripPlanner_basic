@@ -147,15 +147,23 @@ describe('Profile access after removing its visible tab', () => {
     expect(mockConfirmAndSignOut).toHaveBeenCalledTimes(1);
   });
 
-  it('shows the policy and support links without a deletion control on Profile', () => {
-    const root = render(<Profile />);
-    expect(root.findAllByProps({ testID: 'legal-account-deletion' })).toHaveLength(0);
-    expect(root.findAllByProps({ testID: 'profile-delete-account' })).toHaveLength(0);
-    expect(root.findAllByProps({ testID: 'profile-community-safety' })).toHaveLength(0);
-    expect(root.findByProps({ testID: 'legal-privacy' })).toBeDefined();
-    expect(root.findByProps({ testID: 'legal-terms' })).toBeDefined();
-    expect(root.findByProps({ accessibilityRole: 'link', accessibilityLabel: `Contact ${SUPPORT_EMAIL}` }))
-      .toBeDefined();
+  it('opens the account deletion review from Profile and keeps the policy and support links', async () => {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+    let tree!: ReturnType<typeof TestRenderer.create>;
+    await act(async () => { tree = TestRenderer.create(<Profile />); });
+    const { root } = tree;
+    const byTestId = (id: string) => root.findAll((node) => node.props.testID === id)[0];
+    expect(byTestId('legal-account-deletion')).toBeUndefined();
+    const requestDeletion = byTestId('profile-request-account-deletion');
+    expect(requestDeletion.props.accessibilityLabel).toBe('Request account deletion');
+    act(() => requestDeletion.props.onPress());
+    expect(mockPush).toHaveBeenCalledWith('/delete-account');
+    expect(byTestId('profile-community-safety')).toBeUndefined();
+    expect(byTestId('legal-privacy')).toBeDefined();
+    expect(byTestId('legal-terms')).toBeDefined();
+    expect(root.findAll((node) => node.props.accessibilityRole === 'link'
+      && node.props.accessibilityLabel === `Contact ${SUPPORT_EMAIL}`)).not.toHaveLength(0);
+    act(() => tree.unmount());
   });
 
   it('offers only Privacy, Terms, and Support in the shared legal footer', () => {

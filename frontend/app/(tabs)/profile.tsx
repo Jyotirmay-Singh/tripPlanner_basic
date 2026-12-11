@@ -165,6 +165,13 @@ export default function Profile() {
         <Icon name="chevron-right" size={18} color={colors.textMuted} />
       </Card>
 
+      <Card onPress={() => router.push('/delete-account')} testID="profile-request-account-deletion"
+        accessibilityLabel="Request account deletion" style={styles.row}>
+        <Icon name="trash" size={20} color={colors.textMuted} />
+        <T style={{ flex: 1 }}>Request account deletion</T>
+        <Icon name="chevron-right" size={18} color={colors.textMuted} />
+      </Card>
+
       <LegalLinks />
     </TabScreen>
   );

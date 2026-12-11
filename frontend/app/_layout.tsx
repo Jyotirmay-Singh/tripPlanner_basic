@@ -106,6 +106,7 @@ function Inner() {
         <Stack.Screen name="join-trip" options={{ title: 'Join group', presentation: 'modal', headerRight: undefined }} />
         <Stack.Screen name="invite/[token]" options={{ headerShown: false }} />
         <Stack.Screen name="change-password" options={{ title: 'Change Password', headerRight: undefined }} />
+        <Stack.Screen name="delete-account" options={{ title: 'Request account deletion', headerRight: undefined }} />
         <Stack.Screen name="privacy" options={{ title: 'Privacy policy', headerRight: undefined }} />
         <Stack.Screen name="terms" options={{ title: 'Terms', headerRight: undefined }} />
         <Stack.Screen name="community-settings" options={{ title: 'Community safety', headerRight: undefined }} />

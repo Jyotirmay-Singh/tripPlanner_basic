@@ -426,8 +426,8 @@ export function joinTrip<T = any>(body: Record<string, unknown>): Promise<T> {
   return api<T>('/trips/join', { method: 'POST', body });
 }
 
-export function getAccountDeletionImpact(): Promise<AccountDeletionImpact> {
-  return api<AccountDeletionImpact>('/auth/me/deletion-impact');
+export function getAccountDeletionImpact(signal?: AbortSignal): Promise<AccountDeletionImpact> {
+  return api<AccountDeletionImpact>('/auth/me/deletion-impact', { signal });
 }
 
 export function deleteAccount(body: {
