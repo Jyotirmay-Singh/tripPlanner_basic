@@ -57,7 +57,7 @@ jest.mock('../ui', () => {
   };
 });
 
-import DeleteAccountScreen from '../../app/delete-account';
+import DeleteAccountScreen from '../DeleteAccountScreen';
 
 
 const IMPACT = {

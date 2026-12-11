@@ -79,7 +79,7 @@ by this milestone.
 | Target audience | Ages 13–15, 16–17 and 18+ | Approve teen/guardian operations and applicable India requirements; apply the Console's Families/child-safety questions to the actual app |
 | Content rating | Declare group chat, user interaction and user-shared receipt images honestly | Complete IARC; no rating is preselected |
 | Privacy policy | Intended URL: `https://tripsplitter-web.vercel.app/privacy` | Deploy and inspect the actual signed-out policy content, publisher identity, provider/retention details and support contact |
-| Account deletion | Intended URL: `https://tripsplitter-web.vercel.app/account-deletion`; signed-in impact review also exists in source | Deploy the actual outside-app page; assign request handling and approve retained shared-record purposes/process |
+| Account deletion | Intended URL: `https://tripsplitter-web.vercel.app/account-deletion` | Verify the public email-request page and assign request handling. Google Play also requires an in-app path to request deletion for apps with in-app account creation. |
 | App access | Reusable Gmail/password adult reviewer account and synthetic group, without a private workstation dependency | Populate the private handoff after a compatible hosted release is available; no credentials or reviewer account were created here |
 | Data safety | Draft inventory below | Decide each collected/shared, required/optional, purpose, security and deletion answer against the final build and Google's definitions |
 | Financial features | Assess expense management under **Other** and external UPI under **Payments and transfers** | Owner determines the exact applicable subcategories and personal/organization-account implications from the current Console policy |
@@ -144,9 +144,7 @@ Prepared navigation instructions, to reconcile with the final submitted build:
 4. Review Expenses, Balances, Members, Chat, receipt viewing/saving and PDF/XLSX export.
    In Chat, tap a message to find reporting options. Open Profile for Privacy, Terms, and Support,
    and for Community safety settings when account review is enabled.
-5. Read the in-app deletion impact and outside-app request page. A separate sacrificial
-   account is needed for destructive deletion review; keep the primary reviewer account
-   usable throughout review.
+5. Open the public account deletion URL while signed out and verify the email request link and retention disclosures.
 6. UPI handoff requires an installed supported payment app. No real transfer is authorized
    by this milestone; never supply bank credentials/PINs or imply that returning from a
    payment app proves settlement. Financial posting follows the app's confirmation rules.

@@ -110,7 +110,7 @@ function CommunitySettingsForm() {
           } });
         }); }} />
     </Card> : null}
-    {reviewRequired && state?.age_band === 'under_13' ? <Card><T>Splitora is available from age 13. You can request account deletion or contact support below.</T></Card> : null}
+    {reviewRequired && state?.age_band === 'under_13' ? <Card><T>Splitora is available from age 13. Contact support if you need help.</T></Card> : null}
     {state?.suspended ? <Card><T>Community posting is suspended. Contact {SUPPORT_EMAIL} to appeal.</T></Card> : null}
     {reviewRequired && state?.accepted && state.age_band === '13_17' ? <Card>
       <T variant="h3">Parent or guardian approval</T>
@@ -179,7 +179,6 @@ function CommunitySettingsForm() {
       onPress={() => router.replace(postAuthHref(pendingInvitePath))} /> : null}
     {user.is_super_admin ? <Button label="Moderation queue" icon="shield" variant="secondary"
       onPress={() => router.push('/moderation')} /> : null}
-    <Button label="Delete account" variant="ghost" onPress={() => router.push('/delete-account')} />
     <Button label="Contact support" variant="ghost" onPress={() => { void Linking.openURL(`mailto:${SUPPORT_EMAIL}`); }} />
     <Button label="Sign out" variant="ghost" onPress={confirmAndSignOut} />
     <LegalLinks />

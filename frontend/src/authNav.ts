@@ -24,7 +24,7 @@ export function isPublicAuthRoute(
   secondSegment?: string,
 ): boolean {
   return isPublicTokenRoute(firstSegment)
-    || ['privacy', 'terms', 'account-deletion'].includes(firstSegment || '')
+    || ['privacy', 'terms'].includes(firstSegment || '')
     || (firstSegment === '(auth)' && secondSegment === 'forgot-password');
 }
 

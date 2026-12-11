@@ -1,6 +1,6 @@
 /* eslint-disable import/first, @typescript-eslint/no-require-imports */
 import React from 'react';
-import { Platform } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
 
 const mockNavigate = jest.fn();
@@ -134,7 +134,6 @@ describe('Profile access after removing its visible tab', () => {
     act(() => { root.findByProps({ testID: 'profile-change-password' }).props.onPress(); });
     act(() => { root.findByProps({ testID: 'profile-mobile-number' }).props.onPress(); });
     act(() => { root.findByProps({ testID: 'profile-payment-details' }).props.onPress(); });
-    act(() => { root.findByProps({ testID: 'profile-delete-account' }).props.onPress(); });
     act(() => { root.findByProps({ testID: 'profile-logout' }).props.onPress(); });
 
     expect(mockToggle).toHaveBeenCalledTimes(1);
@@ -142,22 +141,35 @@ describe('Profile access after removing its visible tab', () => {
     expect(root.findAllByProps({ testID: 'profile-reset-password-email' })).toHaveLength(0);
     expect(mockPush).toHaveBeenCalledWith('/set-mobile?mode=profile');
     expect(mockPush).toHaveBeenCalledWith('/set-upi?mode=profile');
-    expect(mockPush).toHaveBeenCalledWith('/delete-account');
     expect(root.findByProps({ testID: 'profile-mobile-value' }).props.children)
       .toBe('+91 98765 43210');
     expect(root.findByProps({ testID: 'profile-upi-value' }).props.children).toBe('ada@okbank');
     expect(mockConfirmAndSignOut).toHaveBeenCalledTimes(1);
   });
 
-  it('hides the Account deletion link and Community safety row on Profile', () => {
+  it('shows the policy and support links without a deletion control on Profile', () => {
     const root = render(<Profile />);
     expect(root.findAllByProps({ testID: 'legal-account-deletion' })).toHaveLength(0);
+    expect(root.findAllByProps({ testID: 'profile-delete-account' })).toHaveLength(0);
     expect(root.findAllByProps({ testID: 'profile-community-safety' })).toHaveLength(0);
     expect(root.findByProps({ testID: 'legal-privacy' })).toBeDefined();
     expect(root.findByProps({ testID: 'legal-terms' })).toBeDefined();
     expect(root.findByProps({ accessibilityRole: 'link', accessibilityLabel: `Contact ${SUPPORT_EMAIL}` }))
       .toBeDefined();
-    expect(render(<LegalLinks />).findByProps({ testID: 'legal-account-deletion' })).toBeDefined();
+  });
+
+  it('offers only Privacy, Terms, and Support in the shared legal footer', () => {
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    const root = render(<LegalLinks />);
+    expect(root.findAllByProps({ testID: 'legal-account-deletion' })).toHaveLength(0);
+    act(() => {
+      root.findByProps({ testID: 'legal-privacy' }).props.onPress();
+      root.findByProps({ testID: 'legal-terms' }).props.onPress();
+      root.findByProps({ accessibilityRole: 'link', accessibilityLabel: `Contact ${SUPPORT_EMAIL}` }).props.onPress();
+    });
+    expect(mockPush.mock.calls).toEqual([['/privacy'], ['/terms']]);
+    expect(openURL).toHaveBeenCalledWith(`mailto:${SUPPORT_EMAIL}`);
+    openURL.mockRestore();
   });
 
   it('shows the payment-details empty state without prompting automatically', () => {

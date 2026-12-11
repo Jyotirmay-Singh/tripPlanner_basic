@@ -46,7 +46,7 @@ function Inner() {
     const publicRoute = isPublicAuthRoute(firstSegment, secondSegment);
     if (user && user.credentials_set !== false && !publicRoute
       && community.state?.permissions.account === false && community.state.review_required !== false) {
-      if (['community-settings', 'delete-account', 'moderation'].includes(firstSegment || '')) return;
+      if (['community-settings', 'moderation'].includes(firstSegment || '')) return;
       navResetTo(router, '/community-settings');
       return;
     }
@@ -106,10 +106,8 @@ function Inner() {
         <Stack.Screen name="join-trip" options={{ title: 'Join group', presentation: 'modal', headerRight: undefined }} />
         <Stack.Screen name="invite/[token]" options={{ headerShown: false }} />
         <Stack.Screen name="change-password" options={{ title: 'Change Password', headerRight: undefined }} />
-        <Stack.Screen name="delete-account" options={{ title: 'Delete account', headerRight: undefined }} />
         <Stack.Screen name="privacy" options={{ title: 'Privacy policy', headerRight: undefined }} />
         <Stack.Screen name="terms" options={{ title: 'Terms', headerRight: undefined }} />
-        <Stack.Screen name="account-deletion" options={{ title: 'Account deletion', headerRight: undefined }} />
         <Stack.Screen name="community-settings" options={{ title: 'Community safety', headerRight: undefined }} />
         <Stack.Screen name="moderation" options={{ title: 'Moderation', headerRight: undefined }} />
         {/* Phase 9: email-link landing pages (work signed-out) + the one-time OAuth setup step. */}

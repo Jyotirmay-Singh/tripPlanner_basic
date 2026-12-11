@@ -2,11 +2,11 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
 
-import Badge from '../src/Badge';
-import ConfirmModal from '../src/ConfirmModal';
-import T from '../src/T';
-import { useAuth } from '../src/AuthContext';
-import { useTheme } from '../src/ThemeContext';
+import Badge from './Badge';
+import ConfirmModal from './ConfirmModal';
+import T from './T';
+import { useAuth } from './AuthContext';
+import { useTheme } from './ThemeContext';
 import {
   deleteAccount,
   getAccountDeletionImpact,
@@ -14,16 +14,16 @@ import {
   type DepartureBlocker,
   type TripDeletionAction,
   type TripDeletionImpact,
-} from '../src/api';
-import { AUTH_LOGIN_HREF, navResetTo } from '../src/authNav';
+} from './api';
+import { AUTH_LOGIN_HREF, navResetTo } from './authNav';
 import {
   departureBlockerMessage,
   positionLabel,
   primaryResolution,
   selectedTripsRequireAcknowledgement,
   TRIP_ACTION_LABELS,
-} from '../src/departure';
-import { FONTS, RADIUS, SPACING } from '../src/theme';
+} from './departure';
+import { FONTS, RADIUS, SPACING } from './theme';
 import {
   Button,
   Card,
@@ -33,7 +33,7 @@ import {
   SegmentedControl,
   SkeletonCard,
   useToast,
-} from '../src/ui';
+} from './ui';
 
 
 function BlockerAction({ blocker, tripId }: { blocker: DepartureBlocker; tripId: string }) {

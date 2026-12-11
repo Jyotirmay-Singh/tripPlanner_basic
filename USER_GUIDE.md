@@ -111,15 +111,10 @@ APK retains its own capabilities until updated. Final Play acceptance remains pe
   never requests your UPI PIN, bank password, or a QR upload.
 
 ### 1.6 Delete your account
-- Open **Profile → Delete account** for the brief deletion warning. **Review groups** shows your
-  group choices and any nonzero balances. The details open automatically when a balance,
-  ownership transfer, or blocker needs attention. Groups are kept by default.
-- For each group, choose **Keep**, or—only when eligible—**Leave** or **Dissolve family**. An active
-  UPI payment must be resolved first. If you own a group, the review names the linked account that
-  will become owner; when no successor exists, delete that group through its separate group-deletion
-  flow before deleting the account.
-- Keeping an unsettled group is allowed only after checking the warning. The final account action
-  also requires typing uppercase **DELETE** exactly and confirming once more.
+- Open /account-deletion on the Splitora website and use the email link to contact
+  **teamsplitora@gmail.com** from your registered Gmail address. Support verifies ownership
+  and explains the steps and retained records. Keep passwords, UPI PINs, and identity
+  documents out of your email.
 - Account deletion permanently removes the login, password, Gmail, mobile and UPI profile, devices,
   tokens, pending join requests, live roster links, and copied personal delivery/account references.
   Kept groups retain their names, member names and stable IDs, transactions, balances, payments, and
@@ -129,9 +124,6 @@ APK retains its own capabilities until updated. Final Play acceptance remains pe
 - Registering the same Gmail later creates a completely new account. It does not restore access to
   retained groups or reconnect an old member row; use the normal invitation and approval flow to
   reclaim an identity.
-- After uninstalling, open **Account deletion** on the Splitora website and use its email request
-  link to contact **teamsplitora@gmail.com**. Support verifies ownership and reviews retained shared
-  records. Never send a password, UPI PIN or identity-document image by email.
 
 ### 1.7 Community safety
 - When account review is enabled, open **Profile → Community safety** for guardian requests and

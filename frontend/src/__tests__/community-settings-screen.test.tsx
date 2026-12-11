@@ -45,6 +45,8 @@ it('preserves an invite without an age or Terms form or legacy unblock controls'
   expect(root.findAll((node) => node.props.testID === 'community-terms-check')).toHaveLength(0);
   expect(root.findAll((node) => node.props.testID === 'guardian-email')).toHaveLength(0);
   expect(root.findAll((node) => node.props.label === 'Unblock Another person')).toHaveLength(0);
+  expect(root.findAll((node) => node.props.label === 'Delete account')).toHaveLength(0);
+  expect(root.find((node) => node.type === 'Button' && node.props.label === 'Contact support')).toBeDefined();
   act(() => { root.find((node) => node.type === 'Button' && node.props.testID === 'community-continue').props.onPress(); });
   expect(mockReplace).toHaveBeenCalledWith(mockPendingInvitePath);
   expect(mockApi).not.toHaveBeenCalled();

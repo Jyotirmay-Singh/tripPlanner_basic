@@ -5,17 +5,20 @@ import T from './T';
 import { SPACING } from './theme';
 import { SUPPORT_EMAIL } from './communitySafety';
 
-export default function LegalLinks({ showAccountDeletion = true }: { showAccountDeletion?: boolean }) {
+const LEGAL_LINKS = [
+  { path: '/privacy', label: 'Privacy', testID: 'legal-privacy' },
+  { path: '/terms', label: 'Terms', testID: 'legal-terms' },
+] as const;
+
+export default function LegalLinks() {
   const router = useRouter();
-  const routes = (['privacy', 'terms', 'account-deletion'] as const)
-    .filter((route) => showAccountDeletion || route !== 'account-deletion');
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm }}>
-      {routes.map((route) => (
-        <Pressable key={route} accessibilityRole="link" testID={`legal-${route}`}
-          onPress={() => router.push(`/${route}`)} style={{ minHeight: 44, justifyContent: 'center', padding: 4 }}>
+      {LEGAL_LINKS.map(({ path, label, testID }) => (
+        <Pressable key={path} accessibilityRole="link" testID={testID}
+          onPress={() => router.push(path)} style={{ minHeight: 44, justifyContent: 'center', padding: 4 }}>
           <T variant="caption" style={{ textDecorationLine: 'underline' }}>
-            {{ privacy: 'Privacy', terms: 'Terms', 'account-deletion': 'Account deletion' }[route]}
+            {label}
           </T>
         </Pressable>
       ))}

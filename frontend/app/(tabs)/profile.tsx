@@ -1,7 +1,7 @@
 import React, { useCallback } from 'react';
 import { Platform, Pressable, View, StyleSheet, Switch } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import { useFocusEffect, useRouter, type Href } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useAuth } from '../../src/AuthContext';
 import { useTheme } from '../../src/ThemeContext';
 import { useLogout } from '../../src/useLogout';
@@ -158,21 +158,7 @@ export default function Profile() {
         style={styles.row} testID="profile-community-safety" accessibilityLabel="Community safety">
         <Icon name="shield" size={20} color={colors.primary} /><T>Community safety</T>
       </Card> : null}
-      <LegalLinks showAccountDeletion={false} />
-
-      <Card
-        onPress={offline ? undefined : () => router.push('/delete-account' as Href)}
-        testID="profile-delete-account"
-        accessibilityLabel="Delete account"
-        style={styles.row}
-      >
-        <Icon name="trash" size={20} color={colors.danger} />
-        <View style={styles.paymentCopy}>
-          <T color={colors.danger} style={{ fontWeight: '700' }}>Delete account</T>
-          <T muted variant="caption">Review groups and permanently remove your login</T>
-        </View>
-        <Icon name="chevron-right" size={18} color={colors.textMuted} />
-      </Card>
+      <LegalLinks />
 
       <Card onPress={confirmAndSignOut} testID="profile-logout" accessibilityLabel="Sign out" style={styles.row}>
         <Icon name="logout" size={20} color={colors.danger} />
