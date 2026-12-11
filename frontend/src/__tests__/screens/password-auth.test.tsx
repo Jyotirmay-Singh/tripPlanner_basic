@@ -1,6 +1,7 @@
 /* eslint-disable import/first, @typescript-eslint/no-require-imports */
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
+import { GMAIL_ONLY_MESSAGE } from '../../validation';
 
 const mockReplace = jest.fn();
 const mockPush = jest.fn();
@@ -29,7 +30,7 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('../../AuthContext', () => ({ useAuth: () => mockAuthState }));
 jest.mock('../../ThemeContext', () => ({
-  useTheme: () => ({ colors: { primary: '#153', border: '#ccc' } }),
+  useTheme: () => ({ colors: { primary: '#153', border: '#ccc', textMuted: '#666' } }),
 }));
 jest.mock('../../api', () => ({ api: (...args: any[]) => mockApi(...args) }));
 jest.mock('../../GoogleSignInButton', () => {
@@ -56,6 +57,7 @@ jest.mock('../../ui', () => {
     useToast: () => ({ show: mockToastShow }),
   };
 });
+jest.mock('../../ConfirmModal', () => 'ConfirmModal');
 
 import Login from '../../../app/(auth)/login';
 import Register from '../../../app/(auth)/register';
@@ -102,6 +104,45 @@ describe('password-only authentication screens', () => {
     expect(mockReplace).toHaveBeenCalledWith('/(tabs)/dashboard');
   });
 
+  it('checks the sign-in email on submit and clears the error when the address is edited', async () => {
+    const renderer = mount(<Login />);
+    const email = () => findByTestId(renderer, 'login-email');
+    const password = () => findByTestId(renderer, 'login-password');
+    const submit = () => findByTestId(renderer, 'login-submit').props.onPress();
+
+    await act(async () => submit());
+    expect(email().props.error).toBe('Enter your email');
+
+    act(() => email().props.onChangeText('person@gmail.c'));
+    expect(email().props.error).toBeNull();
+    act(() => email().props.onChangeText('person@example.com'));
+    act(() => password().props.onChangeText('password123'));
+    expect(email().props.error).toBeNull();
+    expect(mockToastShow).not.toHaveBeenCalledWith(GMAIL_ONLY_MESSAGE, 'error');
+
+    await act(async () => password().props.onSubmitEditing());
+    expect(email().props.error).toBe(GMAIL_ONLY_MESSAGE);
+    expect(email().props.focusOnError).toBe(true);
+    expect(mockSignIn).not.toHaveBeenCalled();
+
+    act(() => email().props.onChangeText('person@gmail.com'));
+    expect(email().props.error).toBeNull();
+    await act(async () => submit());
+    expect(mockSignIn).toHaveBeenCalledWith('person@gmail.com', 'password123');
+  });
+
+  it('shows the credential error returned for a Gmail sign-in', async () => {
+    mockSignIn.mockRejectedValueOnce(new Error('Invalid email or password'));
+    const renderer = mount(<Login />);
+    act(() => findByTestId(renderer, 'login-email').props.onChangeText('person@gmail.com'));
+    act(() => findByTestId(renderer, 'login-password').props.onChangeText('wrong-password'));
+    await act(async () => findByTestId(renderer, 'login-submit').props.onPress());
+
+    expect(mockToastShow).toHaveBeenCalledWith('Invalid email or password', 'error');
+    expect(findByTestId(renderer, 'login-email').props.error).toBeNull();
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
   it('keeps password recovery discoverable when outbound email is temporarily disabled', () => {
     mockAuthState.emailFeaturesEnabled = false;
     const renderer = mount(<Login />);
@@ -131,6 +172,48 @@ describe('password-only authentication screens', () => {
 
     expect(mockRegister).toHaveBeenCalledWith('new@gmail.com', 'New User', 'password123');
     expect(mockReplace).toHaveBeenCalledWith('/set-mobile');
+  });
+
+  it('shows registration email guidance when the info button is opened', () => {
+    const renderer = mount(<Register />);
+    const dialogs = () => renderer.root.findAllByType('ConfirmModal' as any);
+    const info = findByTestId(renderer, 'reg-email').props.labelAccessory;
+
+    expect(info.props.accessibilityRole).toBe('button');
+    expect(info.props.accessibilityLabel).toBe('Email requirements');
+    expect(dialogs()).toHaveLength(0);
+
+    act(() => info.props.onPress());
+    expect(dialogs()[0].props.message).toBe('Only Gmail accounts are allowed.');
+    act(() => dialogs()[0].props.actions[0].onPress());
+    expect(dialogs()).toHaveLength(0);
+  });
+
+  it('checks the registration email on submit and lets the user correct it', async () => {
+    const renderer = mount(<Register />);
+    const email = () => findByTestId(renderer, 'reg-email');
+    const submit = () => findByTestId(renderer, 'reg-submit').props.onPress();
+
+    act(() => findByTestId(renderer, 'reg-name').props.onChangeText('New User'));
+    await act(async () => submit());
+    expect(email().props.error).toBe('Enter your email');
+
+    act(() => email().props.onChangeText('new@gmail.c'));
+    expect(email().props.error).toBeNull();
+    act(() => email().props.onChangeText('new@example.com'));
+    act(() => findByTestId(renderer, 'reg-password').props.onChangeText('password123'));
+    act(() => findByTestId(renderer, 'reg-confirm-password').props.onChangeText('password123'));
+    expect(email().props.error).toBeNull();
+
+    await act(async () => submit());
+    expect(email().props.error).toBe(GMAIL_ONLY_MESSAGE);
+    expect(email().props.focusOnError).toBe(true);
+    expect(mockRegister).not.toHaveBeenCalled();
+
+    act(() => email().props.onChangeText('new@gmail.com'));
+    expect(email().props.error).toBeNull();
+    await act(async () => submit());
+    expect(mockRegister).toHaveBeenCalledWith('new@gmail.com', 'New User', 'password123');
   });
 
   it('offers mobile setup after an explicit login without a saved number', async () => {

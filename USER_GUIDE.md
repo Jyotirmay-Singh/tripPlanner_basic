@@ -21,7 +21,7 @@ See the [community access update](docs/APP_FEATURE_INVENTORY.md#community-access
 1. Open the app → **Create an account** at the bottom of the sign-in screen.
 2. Enter:
    - **Your name** (e.g. *Riddhi*)
-   - **Gmail address** (used for login, verification, and password recovery)
+   - **Gmail address** (used for login, verification, and password recovery). Tap **ⓘ** next to **Email** to see which addresses are accepted.
    - **Password** (at least 9 characters), entered twice for confirmation
 3. Tap **Create account** to sign in.
 4. Alternatively, choose **Continue with Google**. A new Google user creates a local password once before entering the app.
@@ -34,6 +34,7 @@ See the [community access update](docs/APP_FEATURE_INVENTORY.md#community-access
 ### 1.2 Sign in (next time)
 - Sign in with **Google**, or use your remembered Gmail address and **password**.
 - Tap **Switch** if you want to sign in as a different user.
+- If you enter a non-Gmail address, the **Email** field shows the Gmail requirement after you tap **Sign in**.
 - If email delivery is enabled, tap **Forgot password?** to receive a single-use reset link.
 - If you have not saved a mobile number, each explicit sign-in offers the optional mobile step again.
   **Not now** skips it only for that signed-in session. Reopening the app with a restored session does

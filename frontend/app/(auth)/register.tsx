@@ -1,6 +1,10 @@
 import React, { useState } from 'react';
+import { Pressable, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../src/AuthContext';
+import ConfirmModal from '../../src/ConfirmModal';
+import { useTheme } from '../../src/ThemeContext';
+import { COMPONENT_SIZE } from '../../src/theme';
 import {
   isGmail,
   GMAIL_ONLY_MESSAGE,
@@ -10,11 +14,12 @@ import {
   PASSWORD_HINT_MESSAGE,
 } from '../../src/validation';
 import GoogleSignInButton from '../../src/GoogleSignInButton';
-import { AuthShell, Input, Button, useToast } from '../../src/ui';
+import { AuthShell, Input, Button, Icon, useToast } from '../../src/ui';
 import { mobileSetupHref } from '../../src/inviteNavigation';
 
 export default function Register() {
   const { register, pendingInvitePath } = useAuth();
+  const { colors } = useTheme();
   const router = useRouter();
   const toast = useToast();
   const [name, setName] = useState('');
@@ -22,12 +27,11 @@ export default function Register() {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [loading, setLoading] = useState(false);
+  const [showEmailInfo, setShowEmailInfo] = useState(false);
   const [fieldError, setFieldError] = useState<{
     field: 'name' | 'email' | 'password' | 'confirm'; message: string;
   } | null>(null);
 
-  const emailError = fieldError?.field === 'email'
-    ? fieldError.message : !!email && !isGmail(email) ? GMAIL_ONLY_MESSAGE : null;
   const passwordError = fieldError?.field === 'password'
     ? fieldError.message : !!password && !isValidPassword(password) ? PASSWORD_TOO_SHORT_MESSAGE : null;
   const confirmError = fieldError?.field === 'confirm'
@@ -90,6 +94,17 @@ export default function Register() {
       <Input
         testID="reg-email"
         label="Email"
+        labelAccessory={
+          <Pressable
+            testID="reg-email-info"
+            accessibilityRole="button"
+            accessibilityLabel="Email requirements"
+            onPress={() => setShowEmailInfo(true)}
+            style={styles.emailInfoButton}
+          >
+            <Icon name="info" size={16} color={colors.textMuted} />
+          </Pressable>
+        }
         value={email}
         onChangeText={(value) => { setEmail(value); if (fieldError?.field === 'email') setFieldError(null); }}
         autoCapitalize="none"
@@ -98,7 +113,7 @@ export default function Register() {
         keyboardType="email-address"
         placeholder="you@gmail.com"
         icon="mail"
-        error={emailError}
+        error={fieldError?.field === 'email' ? fieldError.message : null}
         focusOnError={fieldError?.field === 'email'}
         returnKeyType="next"
       />
@@ -136,6 +151,24 @@ export default function Register() {
       />
       <Button label="Create account" icon="check" onPress={submit} loading={loading} fullWidth size="lg" testID="reg-submit" />
       <GoogleSignInButton />
+      {showEmailInfo ? (
+        <ConfirmModal
+          visible
+          title="Email requirements"
+          message="Only Gmail accounts are allowed."
+          onRequestClose={() => setShowEmailInfo(false)}
+          actions={[{ label: 'Got it', variant: 'primary', onPress: () => setShowEmailInfo(false) }]}
+        />
+      ) : null}
     </AuthShell>
   );
 }
+
+const styles = StyleSheet.create({
+  emailInfoButton: {
+    minWidth: COMPONENT_SIZE.minTouchTarget,
+    minHeight: COMPONENT_SIZE.minTouchTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});

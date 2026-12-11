@@ -25,10 +25,6 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const [fieldError, setFieldError] = useState<{ field: 'email' | 'password'; message: string } | null>(null);
 
-  const emailError = fieldError?.field === 'email'
-    ? fieldError.message
-    : !!email && !isGmail(email) ? GMAIL_ONLY_MESSAGE : null;
-
   const submit = async () => {
     if (!email.trim()) {
       setFieldError({ field: 'email', message: 'Enter your email' });
@@ -92,7 +88,7 @@ export default function Login() {
           keyboardType="email-address"
           placeholder="you@gmail.com"
           icon="mail"
-          error={emailError}
+          error={fieldError?.field === 'email' ? fieldError.message : null}
           focusOnError={fieldError?.field === 'email'}
           returnKeyType="next"
         />

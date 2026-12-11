@@ -131,3 +131,16 @@ it('focuses and announces a submit-time inline validation error', () => {
 
   announce.mockRestore();
 });
+
+it('renders a label accessory while preserving the email input label', () => {
+  const LabelAccessory = () => <Text>Info</Text>;
+  let renderer: ReturnType<typeof TestRenderer.create>;
+  act(() => {
+    renderer = TestRenderer.create(
+      <Input label="Email" labelAccessory={<LabelAccessory />} />,
+    );
+  });
+
+  expect(renderer!.root.findByType(TextInput).props.accessibilityLabel).toBe('Email');
+  expect(renderer!.root.findByType(LabelAccessory)).toBeDefined();
+});

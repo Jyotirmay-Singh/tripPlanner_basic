@@ -19,6 +19,7 @@ import { focusNextInput } from '../KeyboardController';
 
 type Props = TextInputProps & {
   label?: string;
+  labelAccessory?: React.ReactNode;
   helper?: string;
   error?: string | null;
   errorTestID?: string;
@@ -46,6 +47,7 @@ export function focusAndAnnounceInputError(
 const Input = forwardRef<TextInput, Props>(function Input(
   {
     label,
+    labelAccessory,
     helper,
     error,
     errorTestID,
@@ -102,7 +104,12 @@ const Input = forwardRef<TextInput, Props>(function Input(
 
   return (
     <View style={containerStyle}>
-      {label ? <T variant="label" muted style={{ marginBottom: SPACING.xs }}>{label}</T> : null}
+      {label && labelAccessory ? (
+        <View style={styles.labelRow}>
+          <T variant="label" muted>{label}</T>
+          {labelAccessory}
+        </View>
+      ) : label ? <T variant="label" muted style={{ marginBottom: SPACING.xs }}>{label}</T> : null}
       <View
         style={[
           styles.field,
@@ -170,6 +177,7 @@ const Input = forwardRef<TextInput, Props>(function Input(
 export default Input;
 
 const styles = StyleSheet.create({
+  labelRow: { flexDirection: 'row', alignItems: 'center' },
   field: {
     flexDirection: 'row',
     alignItems: 'center',
