@@ -14,6 +14,7 @@ jest.mock('../api', () => ({
   pdfUrl: jest.fn(),
 }));
 jest.mock('../AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1', name: 'Ada Traveller', email: 'ada@example.com' } }) }));
+jest.mock('../CommunityProvider', () => ({ useCommunity: () => ({ state: null }) }));
 jest.mock('../ThemeContext', () => ({
   useTheme: () => ({
     mode: 'light', toggle: jest.fn(),
