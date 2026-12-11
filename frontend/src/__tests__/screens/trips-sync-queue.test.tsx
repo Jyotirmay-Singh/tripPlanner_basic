@@ -1,14 +1,18 @@
 jest.mock('../../ui/CategoryBadge', () => ({ __esModule: true, default: () => null }));
 /* eslint-disable import/first, @typescript-eslint/no-require-imports */
 import React from 'react';
-import TestRenderer, { act } from 'react-test-renderer';
+import { StyleSheet } from 'react-native';
+import TestRenderer, { act, type ReactTestRenderer } from 'react-test-renderer';
+import { SPACING } from '../../theme';
 
 const mockPush = jest.fn();
 const mockToast = jest.fn();
 const mockDiscardPayment = jest.fn();
 const mockRetry = jest.fn();
+const mockWake = jest.fn();
 let mockRows: any[] = [];
 let mockAccount = 'account-a';
+let mockSessionMode: 'online' | 'offline' = 'online';
 
 jest.mock('expo-router', () => {
   const R = require('react');
@@ -18,7 +22,7 @@ jest.mock('expo-router', () => {
   };
 });
 jest.mock('../../AuthContext', () => ({ useAuth: () => ({
-  user: { id: mockAccount }, sessionMode: 'online',
+  user: { id: mockAccount }, sessionMode: mockSessionMode,
 }) }));
 jest.mock('../../ThemeContext', () => ({ useTheme: () => ({
   colors: new Proxy({}, { get: () => '#123456' }),
@@ -38,7 +42,8 @@ jest.mock('../../offlineExpenses', () => ({
   reviewReason: () => 'Your permission changed.',
 }));
 jest.mock('../../syncWorker', () => ({ syncCoordinator: {
-  subscribe: () => () => {}, retry: (...args: any[]) => mockRetry(...args), wake: jest.fn(),
+  subscribe: () => () => {}, retry: (...args: any[]) => mockRetry(...args),
+  wake: (...args: any[]) => mockWake(...args),
 } }));
 jest.mock('../../TabPageHeader', () => {
   const R = require('react');
@@ -67,6 +72,7 @@ import Trips from '../../../app/(tabs)/trips';
 beforeEach(() => {
   jest.clearAllMocks();
   mockAccount = 'account-a';
+  mockSessionMode = 'online';
   mockRows = [{
     clientMutationId: 'expense-1', accountId: 'account-a', tripId: 'lost-trip',
     operation: 'expense_create', state: 'needs_review', queuedAt: Date.now(),
@@ -117,6 +123,53 @@ it('shows original amounts and distinct named actions while hiding other-account
   expect(renderer.root.findAllByProps({ testID: 'trips-review-refund' })).toHaveLength(0);
 });
 
+it('separates review and retry actions for offline expenses and keeps retries specific to their state', async () => {
+  mockSessionMode = 'offline';
+  const expense = mockRows[0];
+  const queued = {
+    ...expense, clientMutationId: 'queued', state: 'queued', lastSafeErrorCode: 'network_unavailable',
+    nextRetryAt: 200, payload: { description: 'Dinner', amount: 76, currency: 'GBP' },
+    precondition: { display: { tripName: 'London' } },
+  };
+  mockRows = [queued, {
+    ...queued, clientMutationId: 'reconciling', state: 'awaiting_reconcile', canonicalResourceId: 'saved-expense',
+  }, {
+    ...expense, clientMutationId: 'conversion', lastSafeErrorCode: 'conversion_review_needed',
+    payload: { description: 'Lunch', original_amount: '877', original_currency: 'SGD' },
+  }];
+
+  let renderer!: ReactTestRenderer;
+  await act(async () => { renderer = TestRenderer.create(<Trips />); });
+  const queue = renderer.root.find((node) => node.props.testID === 'trips-sync-queue');
+  expect(StyleSheet.flatten(queue.props.style)).toMatchObject({ gap: SPACING.md });
+
+  const actions = queue.find((node) => node.props.testID === 'trips-pending-actions-queued');
+  expect(StyleSheet.flatten(actions.props.style)).toMatchObject({
+    marginTop: SPACING.md, gap: SPACING.sm,
+  });
+  const review = actions.find((node) => node.props.testID === 'trips-review-queued');
+  const retry = actions.find((node) => node.props.testID === 'trips-retry-queued');
+  expect(review.props).toMatchObject({
+    variant: 'primary', fullWidth: true, accessibilityLabel: 'Review: Dinner, GBP 76, London',
+  });
+  expect(retry.props).toMatchObject({
+    variant: 'secondary', fullWidth: true, accessibilityLabel: 'Retry sync: Dinner, GBP 76, London',
+  });
+  expect(queue.find((node) => node.props.testID === 'trips-review-conversion').props.variant).toBe('primary');
+  expect(queue.findAll((node) => node.props.testID === 'trips-retry-conversion')).toHaveLength(0);
+
+  await act(async () => {
+    review.props.onPress();
+    retry.props.onPress();
+    queue.find((node) => node.props.testID === 'trips-retry-reconciling').props.onPress();
+  });
+  expect(mockPush).toHaveBeenCalledWith('/trip/lost-trip/pending-expense?mutationId=queued');
+  expect(mockRetry).toHaveBeenCalledTimes(1);
+  expect(mockRetry).toHaveBeenCalledWith('account-a', 'queued');
+  expect(mockWake).toHaveBeenCalledTimes(1);
+  expect(mockWake).toHaveBeenCalledWith('account-a', 'reconciling');
+});
+
 it('keeps orphaned expense and payment reviews accessible and discards payment only after confirmation', async () => {
   let renderer: any;
   await act(async () => { renderer = TestRenderer.create(<Trips />); });
@@ -125,9 +178,9 @@ it('keeps orphaned expense and payment reviews accessible and discards payment o
     renderer.root.findByProps({ testID: 'trips-review-expense-1' }).props.onPress();
   });
   expect(mockPush).toHaveBeenCalledWith('/trip/lost-trip/pending-expense?mutationId=expense-1');
-  await act(async () => {
-    renderer.root.findByProps({ testID: 'trips-retry-payment-1' }).props.onPress();
-  });
+  const retryPayment = renderer.root.findByProps({ testID: 'trips-retry-payment-1' });
+  expect(retryPayment.props).toMatchObject({ label: 'Retry same payment', variant: 'secondary' });
+  await act(async () => { retryPayment.props.onPress(); });
   expect(mockRetry).toHaveBeenCalledWith('account-a', 'payment-1');
   await act(async () => {
     renderer.root.findByProps({ testID: 'trips-discard-payment-1' }).props.onPress();

@@ -171,7 +171,7 @@ export default function Trips() {
       {queue?.error ? <T variant="caption" color={colors.warning} testID="trips-queue-error">
         Pending transactions could not be read on this device.
       </T> : null}
-      {queue && queue.items.length > 0 ? <Card testID="trips-sync-queue">
+      {queue && queue.items.length > 0 ? <Card testID="trips-sync-queue" style={styles.syncQueue}>
         <T variant="h3">Pending sync: {queue.items.length}</T>
         {queue.items.map((item) => {
           const display = pendingDisplay(item, trips.find((trip) => trip.id === item.tripId));
@@ -192,28 +192,31 @@ export default function Trips() {
           {item.lastSafeErrorCode ? <T variant="caption" muted>
             {reviewReason(item.lastSafeErrorCode)}
           </T> : null}
-          <Button label="Review" fullWidth accessibilityLabel={display.actionLabel('Review')}
-            onPress={() => router.push(`/trip/${item.tripId}/${item.operation === 'expense_create'
-              ? 'pending-expense' : 'pending-payment'}?mutationId=${encodeURIComponent(item.clientMutationId)}`)}
-            testID={`trips-review-${item.clientMutationId}`} />
-          {(item.state === 'queued' || item.state === 'awaiting_reconcile') ? <Button
-            label="Retry sync" fullWidth accessibilityLabel={display.actionLabel('Retry sync')} disabled={!offlineWritesActive()}
-            onPress={() => { if (item.state === 'awaiting_reconcile') {
-              syncCoordinator.wake(user!.id, item.clientMutationId);
-            } else { void syncCoordinator.retry(user!.id, item.clientMutationId); } }}
-            testID={`trips-retry-${item.clientMutationId}`} /> : null}
-          {item.operation === 'manual_payment_create' && item.state === 'needs_review' ? <>
-            {['permission_lost', 'trip_unavailable', 'business_conflict'].includes(
-              item.lastSafeErrorCode ?? '') ? <Button label="Retry same payment" fullWidth
-              accessibilityLabel={display.actionLabel('Retry same payment')}
-              disabled={!offlineWritesActive()}
-              onPress={() => { void syncCoordinator.retry(user!.id, item.clientMutationId); }}
+          <View style={styles.pendingActions} testID={`trips-pending-actions-${item.clientMutationId}`}>
+            <Button label="Review" variant="primary" fullWidth accessibilityLabel={display.actionLabel('Review')}
+              onPress={() => router.push(`/trip/${item.tripId}/${item.operation === 'expense_create'
+                ? 'pending-expense' : 'pending-payment'}?mutationId=${encodeURIComponent(item.clientMutationId)}`)}
+              testID={`trips-review-${item.clientMutationId}`} />
+            {(item.state === 'queued' || item.state === 'awaiting_reconcile') ? <Button
+              label="Retry sync" variant="secondary" fullWidth
+              accessibilityLabel={display.actionLabel('Retry sync')} disabled={!offlineWritesActive()}
+              onPress={() => { if (item.state === 'awaiting_reconcile') {
+                syncCoordinator.wake(user!.id, item.clientMutationId);
+              } else { void syncCoordinator.retry(user!.id, item.clientMutationId); } }}
               testID={`trips-retry-${item.clientMutationId}`} /> : null}
-            <Button label="Discard pending payment" variant="secondary" fullWidth
-              accessibilityLabel={display.actionLabel('Discard pending payment')}
-              onPress={() => setPaymentToDiscard(item)}
-              testID={`trips-discard-${item.clientMutationId}`} />
-          </> : null}
+            {item.operation === 'manual_payment_create' && item.state === 'needs_review' ? <>
+              {['permission_lost', 'trip_unavailable', 'business_conflict'].includes(
+                item.lastSafeErrorCode ?? '') ? <Button label="Retry same payment" variant="secondary" fullWidth
+                accessibilityLabel={display.actionLabel('Retry same payment')}
+                disabled={!offlineWritesActive()}
+                onPress={() => { void syncCoordinator.retry(user!.id, item.clientMutationId); }}
+                testID={`trips-retry-${item.clientMutationId}`} /> : null}
+              <Button label="Discard pending payment" variant="secondary" fullWidth
+                accessibilityLabel={display.actionLabel('Discard pending payment')}
+                onPress={() => setPaymentToDiscard(item)}
+                testID={`trips-discard-${item.clientMutationId}`} />
+            </> : null}
+          </View>
         </Card>; })}
       </Card> : null}
       <Card onPress={offlineView ? undefined : () => router.push('/join-trip')} testID="trips-join-btn" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: SPACING.sm }}>
@@ -267,4 +270,6 @@ export default function Trips() {
 
 const styles = StyleSheet.create({
   headerAction: { minHeight: COMPONENT_SIZE.headerControl },
+  syncQueue: { gap: SPACING.md },
+  pendingActions: { marginTop: SPACING.md, gap: SPACING.sm },
 });
