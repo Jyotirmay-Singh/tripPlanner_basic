@@ -158,13 +158,14 @@ export default function Profile() {
         style={styles.row} testID="profile-community-safety" accessibilityLabel="Community safety">
         <Icon name="shield" size={20} color={colors.primary} /><T>Community safety</T>
       </Card> : null}
-      <LegalLinks />
 
       <Card onPress={confirmAndSignOut} testID="profile-logout" accessibilityLabel="Sign out" style={styles.row}>
         <Icon name="logout" size={20} color={colors.danger} />
         <T color={colors.danger} style={{ flex: 1, fontWeight: '700' }}>Sign out</T>
         <Icon name="chevron-right" size={18} color={colors.textMuted} />
       </Card>
+
+      <LegalLinks />
     </TabScreen>
   );
 }
