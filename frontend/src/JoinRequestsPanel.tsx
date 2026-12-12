@@ -189,7 +189,13 @@ export default function JoinRequestsPanel({ tripId, onRosterChanged }: Props) {
           : undefined}
         onRequestClose={() => setApproveCandidate(null)}
         actions={[
-          { label: 'Approve request', variant: 'primary', testID: 'join-request-approve-confirm', onPress: () => { void approve(); } },
+          {
+            label: 'Approve request',
+            labelStyle: { alignSelf: 'stretch', textAlign: 'center' },
+            variant: 'primary',
+            testID: 'join-request-approve-confirm',
+            onPress: () => { void approve(); },
+          },
           { label: 'Cancel', variant: 'cancel', onPress: () => setApproveCandidate(null) },
         ]}
       />
