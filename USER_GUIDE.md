@@ -111,14 +111,13 @@ APK retains its own capabilities until updated. Final Play acceptance remains pe
   never requests your UPI PIN, bank password, or a QR upload.
 
 ### 1.6 Delete your account
-- Open **Profile → Request account deletion**, type **DELETE**, and tap **Continue** to check
-  for blockers and unsettled balances. The review shows what to resolve before Support can delete
-  your account.
-- Use **Open Support request page** or visit /account-deletion on the Splitora website.
-  Email **teamsplitora@gmail.com** from your registered Gmail address. If you keep any unsettled
-  groups, tell Support you understand that those balances may remain. Support verifies ownership,
-  explains what records are retained, and processes the deletion. Keep passwords, UPI PINs, and
-  identity documents out of your email.
+- Open **Profile → Delete Account**, type **delete**, and tap **Delete Account** in the confirmation
+  dialog. If deletion is blocked, the dialog explains what to resolve. If you have unsettled group
+  balances, acknowledge that those balances may remain and tap **Delete Account** again.
+- You can also request deletion from the Splitora website at /account-deletion. Email
+  **teamsplitora@gmail.com** from your registered Gmail address so Support can verify ownership.
+  If you keep any unsettled groups, tell Support you understand those balances may remain.
+  Keep passwords, UPI PINs, and identity documents out of your email.
 - Account deletion permanently removes the login, password, Gmail, mobile and UPI profile, devices,
   tokens, pending join requests, live roster links, and copied personal delivery/account references.
   Kept groups retain their names, member names and stable IDs, transactions, balances, payments, and

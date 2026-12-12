@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Platform, Pressable, View, StyleSheet, Switch } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -11,6 +11,7 @@ import T from '../../src/T';
 import TabPageHeader from '../../src/TabPageHeader';
 import { TabScreen, Card, Icon, IconButton, useToast } from '../../src/ui';
 import NotificationSettingsRow from '../../src/NotificationSettingsRow';
+import ProfileDeleteAccount from '../../src/ProfileDeleteAccount';
 import UnverifiedBanner from '../../src/UnverifiedBanner';
 import { mobileProfileHref, upiProfileHref } from '../../src/inviteNavigation';
 import { formatMobileForDisplay } from '../../src/mobileNumber';
@@ -25,6 +26,7 @@ export default function Profile() {
   const { confirmAndSignOut } = useLogout();
   const { show: showToast } = useToast();
   const router = useRouter();
+  const [deletionAccountId, setDeletionAccountId] = useState<string | null>(null);
 
   useFocusEffect(useCallback(() => {
     void refreshUserProfile().catch(() => {});
@@ -165,12 +167,15 @@ export default function Profile() {
         <Icon name="chevron-right" size={18} color={colors.textMuted} />
       </Card>
 
-      <Card onPress={() => router.push('/delete-account')} testID="profile-request-account-deletion"
-        accessibilityLabel="Request account deletion" style={styles.row}>
-        <Icon name="trash" size={20} color={colors.textMuted} />
-        <T style={{ flex: 1 }}>Request account deletion</T>
+      <Card onPress={user ? () => setDeletionAccountId(user.id) : undefined} testID="profile-delete-account"
+        accessibilityLabel="Delete Account" style={styles.row}>
+        <Icon name="trash" size={20} color={colors.danger} />
+        <T color={colors.danger} style={{ flex: 1, fontWeight: '700' }}>Delete Account</T>
         <Icon name="chevron-right" size={18} color={colors.textMuted} />
       </Card>
+      {user && deletionAccountId === user.id ? (
+        <ProfileDeleteAccount key={user.id} offline={offline} onClose={() => setDeletionAccountId(null)} />
+      ) : null}
 
       <LegalLinks />
     </TabScreen>
