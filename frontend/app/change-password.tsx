@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Platform, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { api } from '../src/api';
 import { useAuth } from '../src/AuthContext';
@@ -22,14 +23,22 @@ export default function ChangePassword() {
   const [confirm, setConfirm] = useState('');
   // Wrong-current-password comes back from the server (401) and renders under the current field.
   const [currentError, setCurrentError] = useState<string | null>(null);
+  const [showNewError, setShowNewError] = useState(false);
+  const [showConfirmError, setShowConfirmError] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const newError = !!next && !isValidPassword(next) ? PASSWORD_TOO_SHORT_MESSAGE : null;
-  const confirmError = !!confirm && confirm !== next ? PASSWORD_MISMATCH_MESSAGE : null;
-  const canSubmit = !!current && isValidPassword(next) && next === confirm && !busy && !offline;
+  const isWeb = Platform.OS === 'web';
+  const validLength = isValidPassword(next);
+  const passwordsMatch = next === confirm;
+  const newError = showNewError && next && !validLength ? PASSWORD_TOO_SHORT_MESSAGE : null;
+  const confirmError = showConfirmError && !passwordsMatch ? PASSWORD_MISMATCH_MESSAGE : null;
+  const canAttemptUpdate = !!current && !!next && !!confirm && !busy && !offline;
 
   const submit = async () => {
-    if (!canSubmit) return;
+    if (!canAttemptUpdate) return;
+    setShowNewError(true);
+    setShowConfirmError(true);
+    if (!validLength || !passwordsMatch) return;
     setBusy(true);
     setCurrentError(null);
     try {
@@ -47,7 +56,6 @@ export default function ChangePassword() {
   return (
     <FormScreen>
       <Card style={{ gap: SPACING.md }}>
-        <T muted>Use your current password to set a new password for your account.</T>
         <Input
           testID="cp-current"
           label="Current password"
@@ -67,7 +75,11 @@ export default function ChangePassword() {
           testID="cp-new"
           label="New password"
           value={next}
-          onChangeText={setNext}
+          onChangeText={(value) => {
+            setNext(value);
+            setShowNewError(false);
+            setShowConfirmError(false);
+          }}
           autoCapitalize="none"
           secureTextEntry
           placeholder="At least 9 characters"
@@ -78,30 +90,45 @@ export default function ChangePassword() {
           autoComplete="new-password"
           returnKeyType="next"
         />
+        {/* Reserve the caption line on web so a hover error leaves the button in place. */}
         <Input
           testID="cp-confirm"
           label="Confirm new password"
           value={confirm}
-          onChangeText={setConfirm}
+          onFocus={() => setShowNewError(true)}
+          onChangeText={(value) => {
+            setConfirm(value);
+            setShowConfirmError(false);
+          }}
           autoCapitalize="none"
           secureTextEntry
           placeholder="Re-enter new password"
           icon="lock"
+          helper={isWeb ? '\u00A0' : undefined}
           error={confirmError}
           textContentType="newPassword"
           autoComplete="new-password"
           returnKeyType="done"
         />
-        <Button
-          label="Update password"
-          icon="check"
-          onPress={submit}
-          loading={busy}
-          disabled={!canSubmit}
-          fullWidth
-          size="lg"
-          testID="cp-submit"
-        />
+        <View
+          testID="cp-update-action"
+          onPointerEnter={isWeb ? (event) => {
+            if (event.nativeEvent.pointerType !== 'touch' && canAttemptUpdate && !passwordsMatch) {
+              setShowConfirmError(true);
+            }
+          } : undefined}
+        >
+          <Button
+            label="Update password"
+            icon="check"
+            onPress={submit}
+            loading={busy}
+            disabled={!canAttemptUpdate}
+            fullWidth
+            size="lg"
+            testID="cp-submit"
+          />
+        </View>
       </Card>
       <Card style={{ gap: SPACING.md }}>
         <T variant="h3">Forgot your current password?</T>
