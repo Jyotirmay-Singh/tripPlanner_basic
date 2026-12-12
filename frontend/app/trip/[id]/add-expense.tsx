@@ -550,7 +550,7 @@ export default function AddExpense() {
 
             {/* Amount — prominent, currency-prefixed. Enter a leading minus for money coming back. */}
             <Card padding="lg" radius={RADIUS.xl}>
-              <T variant="label" muted>{expenseCurrency} amount * (use a minus for money back)</T>
+              <T variant="label" muted>{expenseCurrency} amount * (Use Minus sign (-) to record refunds)</T>
               <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: SPACING.sm, marginTop: 6 }}>
                 <T style={{ fontFamily: FONTS.number, fontSize: 28, color: colors.textMuted }}>{expenseCurrency}</T>
                 <Input
@@ -730,11 +730,6 @@ export default function AddExpense() {
                   );
                 })}
               </View>
-              <T variant="caption" muted style={{ marginTop: SPACING.xs }}>
-                {splitMode === 'PER_CAPITA'
-                  ? 'All selected by default — uncheck anyone to exclude. Cost is divided by total people (families count by size).'
-                  : 'All selected by default — uncheck anyone to exclude. Cost is divided equally per family/individual, regardless of size.'}
-              </T>
               </>
               )}
             </View>
