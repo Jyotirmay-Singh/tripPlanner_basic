@@ -347,15 +347,15 @@ def test_direct_claim_is_activity_but_an_idempotent_reclaim_is_not(monkeypatch):
     result = run(trip_routes._claim_member(
         trip, trip["members"], {"id": "u1"}, "ada@gmail.com", body,
     ))
-    assert result == joined
+    assert result is True
     mutation = trips.update_one.await_args.args[1]
     assert mutation["$max"]["last_activity_at"].endswith("+00:00")
     reserve_claim.assert_awaited_once()
 
     trips.update_one.reset_mock()
-    run(trip_routes._claim_member(
+    assert run(trip_routes._claim_member(
         joined, joined["members"], {"id": "u1"}, "ada@gmail.com", body,
-    ))
+    )) is False
     trips.update_one.assert_not_awaited()
     sync_claim.assert_awaited_once()
 

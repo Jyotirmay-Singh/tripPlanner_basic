@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 import React from 'react';
-import TestRenderer, { act } from 'react-test-renderer';
+import TestRenderer, { act, type ReactTestRenderer } from 'react-test-renderer';
 
 const mockList = jest.fn();
 const mockApprove = jest.fn();
@@ -130,5 +130,23 @@ describe('JoinRequestsPanel', () => {
     expect(mockReject).toHaveBeenCalledWith(
       'trip-1', 'request-1', 'Please use the other Priya',
     );
+  });
+
+  it.each(['request-1', 'resolved-request'])('focuses only a requested pending row (%s)', async (focusRequestId) => {
+    const onFocusRequest = jest.fn();
+    mockList.mockResolvedValue([request, { ...request, id: 'request-2' }]);
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <JoinRequestsPanel tripId="trip-1" onRosterChanged={jest.fn()}
+          focusRequestId={focusRequestId} onFocusRequest={onFocusRequest} />,
+      );
+    });
+
+    const requestRow = (id: string) => renderer.root.findAll((node) => node.props.testID === `join-request-${id}`)[0];
+    requestRow('request-1').props.onLayout?.();
+    requestRow('request-1').props.onLayout?.();
+    expect(requestRow('request-2').props.onLayout).toBeUndefined();
+    expect(onFocusRequest).toHaveBeenCalledTimes(focusRequestId === 'request-1' ? 1 : 0);
   });
 });

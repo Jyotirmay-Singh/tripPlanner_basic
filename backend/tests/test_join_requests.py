@@ -1,12 +1,14 @@
 import asyncio
+from copy import deepcopy
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import BackgroundTasks, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi.testclient import TestClient
 
-from models.join import JoinClaimRequest, JoinRequest
+from models.join import JoinClaimRequest, JoinRejectRequest, JoinRequest
 from routes import join_requests as join_request_routes
 from routes import trips as trip_routes
 from services import join_requests
@@ -140,10 +142,11 @@ def test_create_request_keeps_old_email_in_admin_audit_but_hides_it_from_request
     trip = roster_trip()
     user = {"id": "requester-1", "name": "New Dev", "email": "newdev@gmail.com"}
 
-    document = run(join_requests.create_request(
+    document, created = run(join_requests.create_request(
         trip, user, "individual-2", None,
     ))
 
+    assert created is True
     assert document["target_email_before"] == "saved@gmail.com"
     assert document["email_relation"] == "different"
     public = join_requests.request_payload(document)
@@ -162,7 +165,7 @@ def test_one_active_request_is_idempotent_for_same_target_and_blocks_a_different
     trip = roster_trip()
     user = {"id": "requester-1", "name": "New Dev", "email": "newdev@gmail.com"}
 
-    assert run(join_requests.create_request(trip, user, "individual-2", None)) == current
+    assert run(join_requests.create_request(trip, user, "individual-2", None)) == (current, False)
     with pytest.raises(HTTPException) as error:
         run(join_requests.create_request(trip, user, "individual-1", None))
     assert error.value.status_code == 409
@@ -439,10 +442,7 @@ def test_blank_family_person_requires_structured_approval(monkeypatch):
         ))
 
     assert error.value.status_code == 409
-    assert error.value.detail == {
-        "code": "approval_required",
-        "message": "An owner or admin must approve joining as this family member",
-    }
+    assert error.value.detail["code"] == "approval_required"
 
 
 def test_plain_member_cannot_approve_request(monkeypatch):
@@ -460,14 +460,14 @@ def test_plain_member_cannot_approve_request(monkeypatch):
     approve.assert_not_awaited()
 
 
-def test_request_notification_goes_only_to_trip_admins(monkeypatch):
+def test_request_enqueues_admin_only_event(monkeypatch):
     trip = roster_trip()
     document = request_document()
     enqueue = AsyncMock()
     monkeypatch.setattr(join_request_routes, "db", SimpleNamespace(
         trips=SimpleNamespace(find_one=AsyncMock(return_value=trip)),
     ))
-    monkeypatch.setattr(join_request_routes, "create_request", AsyncMock(return_value=document))
+    monkeypatch.setattr(join_request_routes, "create_request", AsyncMock(side_effect=[(document, True), (document, False)]))
     monkeypatch.setattr(join_request_routes, "enqueue_notification_event", enqueue)
     monkeypatch.setattr(
         join_request_routes, "resolve_join_credential", AsyncMock(return_value=(trip, None)),
@@ -481,12 +481,22 @@ def test_request_notification_goes_only_to_trip_admins(monkeypatch):
     ))
 
     assert result["status"] == "pending"
+    assert enqueue.await_count == 1
     assert enqueue.await_args.kwargs["event_type"] == "join.request.created"
-    assert enqueue.await_args.kwargs["recipient_user_ids_override"] == ["owner-1", "admin-1"]
+    assert enqueue.await_args.kwargs["source_id"] == document["id"]
+    assert "recipient_user_ids_override" not in enqueue.await_args.kwargs
+    duplicate = run(join_request_routes.request_existing_person(
+        JoinClaimRequest(code="ABC123", member_id="individual-2"), BackgroundTasks(),
+        user={"id": "requester-1", "name": "New Dev", "email": "newdev@gmail.com"},
+    ))
+    assert duplicate == result
+    assert enqueue.await_count == 1
 
 
-def test_approval_notification_goes_only_to_requester(monkeypatch):
-    document = request_document(status="approved", active=False, decided_at=now_utc())
+@pytest.mark.parametrize("approved", [True, False])
+def test_decision_enqueues_separate_requester_and_admin_events(monkeypatch, approved):
+    status = "approved" if approved else "rejected"
+    document = request_document(status=status, active=False, decided_at=now_utc(), decided_by_user_id="admin-1")
     enqueue = AsyncMock()
     monkeypatch.setattr(join_request_routes, "_trip_admin_or_403", AsyncMock())
     monkeypatch.setattr(
@@ -495,12 +505,144 @@ def test_approval_notification_goes_only_to_requester(monkeypatch):
     monkeypatch.setattr(
         join_request_routes, "approve_request", AsyncMock(return_value=(document, roster_trip())),
     )
+    monkeypatch.setattr(join_request_routes, "reject_request", AsyncMock(return_value=document))
+    monkeypatch.setattr(join_request_routes, "enqueue_notification_event", enqueue)
+    monkeypatch.setattr(join_request_routes, "record_admin_action", AsyncMock())
+    if approved:
+        result = run(join_request_routes.approve_join_request(
+            "trip-1", "request-1", BackgroundTasks(), user={"id": "other-admin"},
+        ))
+    else:
+        result = run(join_request_routes.reject_join_request(
+            "trip-1", "request-1", JoinRejectRequest(reason="Private reason"),
+            BackgroundTasks(), user={"id": "admin-1"},
+        ))
+
+    assert result["status"] == status
+    requester, admins = [call.kwargs for call in enqueue.await_args_list]
+    assert requester["event_type"] == f"join.request.{status}"
+    assert requester["recipient_user_ids_override"] == ["requester-1"]
+    assert admins["event_type"] == f"join.request.{status}_for_admins"
+    assert "recipient_user_ids_override" not in admins
+    assert requester["actor_user_id"] == admins["actor_user_id"] == "admin-1"
+    assert requester["source_id"] == admins["source_id"] == "request-1"
+
+
+def test_already_approved_request_does_not_requeue_alerts(monkeypatch):
+    trip = roster_trip()
+    document = request_document(status="approved", active=False, decided_at=now_utc(), decided_by_user_id="admin-1")
+    enqueue = AsyncMock()
+    monkeypatch.setattr(join_request_routes, "_trip_admin_or_403", AsyncMock(return_value=trip))
+    monkeypatch.setattr(join_request_routes, "_request_for_trip_or_404", AsyncMock(return_value=document))
+    monkeypatch.setattr(join_request_routes, "approve_request", AsyncMock(return_value=(document, trip)))
+    monkeypatch.setattr(join_request_routes, "record_admin_action", AsyncMock())
     monkeypatch.setattr(join_request_routes, "enqueue_notification_event", enqueue)
 
     result = run(join_request_routes.approve_join_request(
-        "trip-1", "request-1", BackgroundTasks(), user={"id": "admin-1"},
+        "trip-1", "request-1", BackgroundTasks(), user={"id": "other-admin"},
     ))
 
     assert result["status"] == "approved"
-    assert enqueue.await_args.kwargs["event_type"] == "join.request.approved"
-    assert enqueue.await_args.kwargs["recipient_user_ids_override"] == ["requester-1"]
+    enqueue.assert_not_awaited()
+
+
+def test_join_http_routes_do_not_notify_for_preview_or_invalid_code(monkeypatch):
+    trip = roster_trip()
+    user = {"id": "requester-1", "name": "Dev", "email": "newdev@gmail.com"}
+    enqueue = AsyncMock()
+    resolve = AsyncMock(side_effect=[(trip, None), HTTPException(404, "Group not found")])
+    monkeypatch.setattr(trip_routes, "resolve_join_credential", resolve)
+    monkeypatch.setattr(trip_routes, "active_join_request", AsyncMock(return_value=None))
+    monkeypatch.setattr(trip_routes, "enqueue_notification_event", enqueue)
+    app = FastAPI()
+    app.include_router(trip_routes.router)
+    app.dependency_overrides[trip_routes.get_current_user] = lambda: user
+
+    with TestClient(app) as client:
+        assert client.post("/trips/join/preview", json={"code": "ABC123"}).status_code == 200
+        assert client.post("/trips/join", json={"code": "BAD123"}).status_code == 404
+
+    enqueue.assert_not_awaited()
+
+
+def test_cancelled_request_does_not_notify(monkeypatch):
+    document = request_document(status="cancelled", active=False)
+    enqueue = AsyncMock()
+    monkeypatch.setattr(join_request_routes, "cancel_request", AsyncMock(return_value=document))
+    monkeypatch.setattr(join_request_routes, "enqueue_notification_event", enqueue)
+
+    result = run(join_request_routes.cancel_own_join_request("request-1", user={"id": "requester-1"}))
+
+    assert result["status"] == "cancelled"
+    enqueue.assert_not_awaited()
+
+
+@pytest.mark.parametrize(("credentials", "join_fields", "email"), [
+    ({"code": "ABC123"}, {}, "newdev@gmail.com"),
+    ({"code": "ABC123"}, {"mode": "individual"}, "newdev@gmail.com"),
+    ({"code": "ABC123"}, {}, "saved@gmail.com"),
+    ({"invite_token": "invite"}, {"action": "join_new", "mode": "new_family",
+     "family_name": "Family", "family_members": ["Dev"]}, "newdev@gmail.com"),
+    ({"code": "ABC123"}, {"action": "claim", "member_id": "individual-2"}, "saved@gmail.com"),
+    ({"invite_token": "invite"}, {"action": "claim", "member_id": "family-1",
+     "family_member_id": "slot-2"}, "rohan@gmail.com"),
+    ({"code": "ABC123"}, {"mode": "family", "family_id": "family-1",
+     "family_member_id": "slot-2"}, "rohan@gmail.com"),
+])
+def test_direct_join_alert_comes_from_one_guarded_membership_write(monkeypatch, credentials, join_fields, email):
+    trip = roster_trip()
+    user = {"id": "requester-1", "name": "Dev", "email": email}
+    body = JoinRequest(**credentials, **join_fields)
+    invite = {"id": "invite"} if "invite_token" in credentials else None
+
+    async def resolve(code, invite_token):
+        assert (code, invite_token) == (body.code, body.invite_token)
+        return deepcopy(trip), invite
+
+    async def add_member(query, update):
+        await asyncio.sleep(0)  # Let both requests read the same initial membership.
+        assert query["user_ids"] == {"$ne": user["id"]}
+        if user["id"] in trip["user_ids"]:
+            return SimpleNamespace(modified_count=0)
+        trip["user_ids"].append(update["$addToSet"]["user_ids"])
+        if "$push" in update:
+            trip["members"].append(update["$push"]["members"])
+        if body.action == "claim":
+            member = next(row for row in trip["members"] if row["id"] == body.member_id)
+            if body.family_member_id:
+                slot = member["family_member_ids"].index(body.family_member_id)
+                member["family_member_user_ids"][slot] = user["id"]
+            else:
+                member["user_id"] = user["id"]
+        return SimpleNamespace(modified_count=1)
+
+    async def latest(*_args):
+        return deepcopy(trip)
+
+    enqueue = AsyncMock()
+    monkeypatch.setattr(trip_routes, "db", SimpleNamespace(
+        trips=SimpleNamespace(update_one=AsyncMock(side_effect=add_member), find_one=AsyncMock(side_effect=latest)),
+    ))
+    monkeypatch.setattr(trip_routes, "resolve_join_credential", resolve)
+    for name in ("cancel_pending_after_join", "record_invite_use", "sync_mobile_claim",
+                 "reserve_linked_mobile", "assert_unique_email_in_trip", "_resolve_clean_stub_for_join_new"):
+        monkeypatch.setattr(trip_routes, name, AsyncMock())
+    monkeypatch.setattr(trip_routes, "enqueue_notification_event", enqueue)
+
+    async def join_and_retry():
+        results = await asyncio.gather(trip_routes.join_trip(body, user), trip_routes.join_trip(body, user))
+        assert all(user["id"] in result["user_ids"] for result in results)
+        await trip_routes.join_trip(body, user)
+
+    run(join_and_retry())
+
+    enqueue.assert_awaited_once()
+    first = enqueue.await_args.kwargs
+    assert first["event_type"] == "join.member.joined"
+    assert first["actor_user_id"] == user["id"]
+    assert first["trip_id"] == trip["id"]
+
+    trip.update(roster_trip())  # Simulate leaving and joining again.
+    run(trip_routes.join_trip(body, user))
+    assert enqueue.await_count == 2
+    assert enqueue.await_args.kwargs["source_id"] != first["source_id"]

@@ -1,6 +1,6 @@
 import logging
 
-from fastapi import APIRouter, HTTPException, Depends, Body
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Depends, Body
 
 from database import db
 from services.settlement_write_guard import reject_legacy_write, activated
@@ -30,6 +30,7 @@ from services.join_requests import (
     request_payload as join_request_payload,
 )
 from services.invites import record_invite_use, resolve_join_credential, revoke_trip_invites
+from services.push_notifications import enqueue_notification_event
 from services.admin_audit import record_admin_action
 from services.receipts import delete_receipts_for_trip
 from services.ledger_snapshot import load_ledger
@@ -299,7 +300,7 @@ async def delete_trip(trip_id: str, user=Depends(get_current_user), body: Correc
     return {"ok": True}
 
 
-async def _claim_member(trip, members, user, user_email, body):
+async def _claim_member(trip, members, user, user_email, body) -> bool:
     """action='claim': self-serve link of the caller to an existing member carrying the
     caller's OWN verified email. Keeps the member id (preserving every expense/settlement
     reference) and never recalculates a family's split (matches the §5 "App User Identity
@@ -317,7 +318,7 @@ async def _claim_member(trip, members, user, user_email, body):
         raise HTTPException(404, "Member not found")
     if target.get("user_id") == user["id"]:
         await sync_mobile_claim(trip, user)
-        return trip  # idempotent: same account re-claiming its own profile
+        return False  # idempotent: same account re-claiming its own profile
     if normalize_email(target.get("email")) != user_email:
         raise HTTPException(403, "You can only claim the profile matching your email")
     reservation = await reserve_linked_mobile(
@@ -344,13 +345,13 @@ async def _claim_member(trip, members, user, user_email, body):
         fresh = await db.trips.find_one({"id": trip["id"]}, {"_id": 0})
         cur = next((m for m in fresh.get("members", []) if m["id"] == target["id"]), None)
         if cur and cur.get("user_id") == user["id"]:
-            return fresh
+            return False
         await rollback_claim(reservation)
         raise HTTPException(409, "This profile is already linked to another account")
-    return await db.trips.find_one({"id": trip["id"]}, {"_id": 0})
+    return True
 
 
-async def _claim_sub_member(trip, members, user, user_email, body):
+async def _claim_sub_member(trip, members, user, user_email, body) -> bool:
     """action='claim' + family_member_id: link the caller to ONE family sub-member (Phase 25).
 
     Stamps that member's per-member linked-account slot (``family_member_user_ids[idx]``) and grants
@@ -372,7 +373,7 @@ async def _claim_sub_member(trip, members, user, user_email, body):
     cur_uid = uids[idx] if idx < len(uids) else None
     if cur_uid == user["id"]:
         await sync_mobile_claim(trip, user)
-        return trip  # idempotent: same account re-claiming its own member slot
+        return False  # idempotent: same account re-claiming its own member slot
     if normalize_email(sub_email) != user_email:
         raise HTTPException(403, "You can only claim the member matching your email")
     if cur_uid:
@@ -405,10 +406,10 @@ async def _claim_sub_member(trip, members, user, user_email, body):
         fam = next((m for m in fresh.get("members", []) if m["id"] == family["id"]), None)
         fu = (fam or {}).get("family_member_user_ids") or []
         if idx < len(fu) and fu[idx] == user["id"]:
-            return fresh
+            return False
         await rollback_claim(reservation)
         raise HTTPException(409, "This member is already linked to another account")
-    return await db.trips.find_one({"id": trip["id"]}, {"_id": 0})
+    return True
 
 
 async def _resolve_clean_stub_for_join_new(trip, own_stubs, user_email, body):
@@ -475,13 +476,13 @@ async def _resolve_clean_stub_for_join_new(trip, own_stubs, user_email, body):
     )
 
 
-async def _apply_mode(trip, members, user, user_email, body):
-    reject_legacy_write(trip, code="settlement_correction_required")
+async def _apply_mode(trip, members, user, user_email, body) -> bool:
     """Create or link the joiner's OWN membership per body.mode. Shared by the legacy
     (action=None) and join_new flows; callers must have already resolved any conflicting clean
     stub. mode=None => legacy auto-claim a matching own-email stub (EITHER kind), else a new
     individual.
     """
+    reject_legacy_write(trip, code="settlement_correction_required")
     mode = body.mode
     if mode is None:
         # ---- Legacy auto: auto-claim a matching own-email stub (individual OR family) ----
@@ -615,7 +616,7 @@ async def _apply_mode(trip, members, user, user_email, body):
         try:
             # Atomic: only while this exact slot is still unclaimed (null matches null OR missing),
             # so a concurrent claim of the same slot loses.
-            res = await db.trips.update_one(
+            result = await db.trips.update_one(
                 {"id": trip["id"], "user_ids": {"$ne": user["id"]}, "members": {"$elemMatch": {
                     "id": target["id"], f"family_member_user_ids.{idx}": None}}},
                 with_trip_activity({
@@ -625,7 +626,7 @@ async def _apply_mode(trip, members, user, user_email, body):
         except Exception:
             await rollback_claim(reservation)
             raise
-        if res.modified_count == 0:
+        if result.modified_count == 0:
             fresh = await db.trips.find_one({"id": trip["id"]}, {"_id": 0})
             if not fresh or user["id"] not in fresh.get("user_ids", []):
                 await rollback_claim(reservation)
@@ -681,9 +682,11 @@ async def _apply_mode(trip, members, user, user_email, body):
                 await rollback_claim(reservation)
                 raise HTTPException(409, "The group changed before you could join")
 
+    return result.modified_count > 0
+
 
 @router.post("/trips/join")
-async def join_trip(body: JoinRequest, user=Depends(get_current_user)):
+async def join_trip(body: JoinRequest, user=Depends(get_current_user), background_tasks: BackgroundTasks = None):
     # Step 12 + Phase 11: join is self-service (the trip code is the authorization); the joiner
     # may only create/link their OWN membership — every other member mutation stays behind
     # _trip_admin_or_403. Phase 11 enforces "one gmail == at most one person per trip" on EVERY
@@ -703,16 +706,11 @@ async def join_trip(body: JoinRequest, user=Depends(get_current_user)):
     user_email = normalize_email(user["email"])
 
     if body.action == "claim":
-        joined = await _claim_member(trip, members, user, user_email, body)
-        await cancel_pending_after_join(trip["id"], user["id"])
-        await record_invite_use(invite)
-        return joined
-
-    own_stubs = find_own_stubs(members, user_email)
-
-    if body.action == "join_new":
+        membership_added = await _claim_member(trip, members, user, user_email, body)
+    elif body.action == "join_new":
         if body.mode not in ("individual", "new_family"):
             raise HTTPException(400, "join_new mode must be individual or new_family")
+        own_stubs = find_own_stubs(members, user_email)
         # Hold the number before removing a clean email stub. _apply_mode replaces this provisional
         # identity with the actual minted member/slot; failures restore the pre-join claim state.
         provisional = await reserve_linked_mobile(
@@ -725,40 +723,33 @@ async def join_trip(body: JoinRequest, user=Depends(get_current_user)):
             await _resolve_clean_stub_for_join_new(trip, own_stubs, user_email, body)
             trip = await db.trips.find_one({"id": trip["id"]}, {"_id": 0})  # fresh after any $pull
             members = trip.get("members", [])
-            await _apply_mode(trip, members, user, user_email, body)
+            membership_added = await _apply_mode(trip, members, user, user_email, body)
         except Exception:
             await rollback_claim(provisional)
             raise
-        joined = await db.trips.find_one({"id": trip["id"]}, {"_id": 0})
-        await cancel_pending_after_join(trip["id"], user["id"])
-        await record_invite_use(invite)
-        return joined
-
-    # ---- No explicit action: legacy contract, hardened to never create a duplicate. ----
-    if body.mode is None:
-        # _apply_mode auto-claims a matching own-email stub (either kind), so no dup is possible.
-        await _apply_mode(trip, members, user, user_email, body)
-        joined = await db.trips.find_one({"id": trip["id"]}, {"_id": 0})
-        await cancel_pending_after_join(trip["id"], user["id"])
-        await record_invite_use(invite)
-        return joined
-
-    # Explicit mode without action. Linking the caller's OWN family slot via mode='family' is
-    # fine (it claims, not duplicates); any path that would CREATE a new identity while the
-    # caller's email already has a profile is rejected and steered to claim / join_new.
-    creates_duplicate = bool(own_stubs) and not (
-        body.mode == "family" and body.family_id in {s["id"] for s in own_stubs}
-    )
-    if creates_duplicate:
-        if len(own_stubs) > 1:
-            logger.warning("join: %d duplicate-email stubs for %s in trip %s",
-                           len(own_stubs), user_email, trip["id"])
-        raise HTTPException(
-            409,
-            "Your email already has a profile in this group. Claim it, or choose "
-            "'join as someone new' to replace it.",
+    else:
+        # The legacy default auto-claims a matching stub. Explicit modes only get to link an
+        # existing identity when the caller chooses their own family slot.
+        own_stubs = find_own_stubs(members, user_email)
+        creates_duplicate = body.mode is not None and own_stubs and not (
+            body.mode == "family" and body.family_id in {s["id"] for s in own_stubs}
         )
-    await _apply_mode(trip, members, user, user_email, body)
+        if creates_duplicate:
+            if len(own_stubs) > 1:
+                logger.warning("join: %d duplicate-email stubs for %s in trip %s",
+                               len(own_stubs), user_email, trip["id"])
+            raise HTTPException(
+                409,
+                "Your email already has a profile in this group. Claim it, or choose "
+                "'join as someone new' to replace it.",
+            )
+        membership_added = await _apply_mode(trip, members, user, user_email, body)
+
+    if membership_added:
+        await enqueue_notification_event(
+            event_type="join.member.joined", source_id=gen_id(), trip_id=trip["id"],
+            actor_user_id=user["id"], background_tasks=background_tasks,
+        )
     joined = await db.trips.find_one({"id": trip["id"]}, {"_id": 0})
     await cancel_pending_after_join(trip["id"], user["id"])
     await record_invite_use(invite)

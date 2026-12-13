@@ -36,6 +36,7 @@ ACTOR_NAME_MAX_LENGTH = 60
 EXPENSE_HEADING_MAX_LENGTH = 80
 PARTY_NAME_MAX_LENGTH = 60
 NOTIFICATION_AMOUNT_MAX_LENGTH = 80
+JOIN_TITLE_MAX_LENGTH = 72
 TRIP_NAME_FALLBACK = "One of your groups"
 
 # Keep this presentation-only map aligned with frontend/src/currencies.ts. The ISO code and exact
@@ -127,6 +128,7 @@ _EVENT_DEFINITIONS = {
         "title": "Join request received",
         "target": "trip_members",
         "id_key": "requestId",
+        "admin_only": True,
     },
     "join.request.approved": {
         "title": "Join request approved",
@@ -137,6 +139,24 @@ _EVENT_DEFINITIONS = {
         "title": "Join request declined",
         "target": "join_request",
         "id_key": "requestId",
+    },
+    "join.request.approved_for_admins": {
+        "title": "Join request approved",
+        "target": "trip_members",
+        "id_key": "requestId",
+        "admin_only": True,
+    },
+    "join.request.rejected_for_admins": {
+        "title": "Join request declined",
+        "target": "trip_members",
+        "id_key": "requestId",
+        "admin_only": True,
+    },
+    "join.member.joined": {
+        "title": "Member joined",
+        "target": "trip_members",
+        "id_key": "membershipChangeId",
+        "admin_only": True,
     },
 }
 
@@ -170,6 +190,11 @@ def recipient_user_ids(trip: dict, actor_user_id: str) -> list[str]:
         seen.add(user_id)
         recipients.append(user_id)
     return recipients
+
+
+def _join_admin_recipients(trip: dict, actor_user_id: str) -> list[str]:
+    admins = {trip.get("owner_id"), *(trip.get("admin_ids") or [])}
+    return [uid for uid in recipient_user_ids(trip, actor_user_id) if uid in admins]
 
 
 def notification_event_key(event_type: str, source_id: str) -> str:
@@ -302,15 +327,22 @@ def build_expo_message(event: dict, delivery: dict) -> dict:
     }
     if event.get("event_id"):
         data["eventId"] = event["event_id"]
-    return {
+    message = {
         "to": delivery["token"],
         "title": title,
-        "body": _notification_body(event),
         "sound": "default",
         "channelId": PUSH_CHANNEL_ID,
         "priority": "high",
         "data": data,
     }
+    if event_type.startswith("join."):
+        separator = " · "
+        group = notification_label(event.get("trip_name"), JOIN_TITLE_MAX_LENGTH - len(title + separator))
+        if group:
+            message["title"] = f"{title}{separator}{group}"
+    else:
+        message["body"] = _notification_body(event)
+    return message
 
 
 async def enqueue_notification_event(
@@ -353,7 +385,7 @@ async def enqueue_notification_event(
 
     timestamp = now_utc()
     explicit_recipients = None
-    if recipient_user_ids_override is not None:
+    if not definition.get("admin_only") and recipient_user_ids_override is not None:
         explicit_recipients = list(dict.fromkeys(
             str(uid).strip() for uid in recipient_user_ids_override
             if uid and str(uid).strip() != actor_user_id
@@ -367,8 +399,8 @@ async def enqueue_notification_event(
         # the outbox makes retries use the same concise supporting line without logging the name.
         "trip_name": None,
         "actor_user_id": actor_user_id,
-        # Join-request events have narrower audiences than ordinary trip activity.  Routes derive
-        # this allowlist from the authoritative trip/request documents; clients never supply it.
+        # Explicit audiences come from authoritative workflow records. Admin-only join event
+        # audiences are resolved from the live group at delivery time.
         "recipient_user_ids": explicit_recipients,
         "target": definition["target"],
         "status": "pending",
@@ -579,7 +611,7 @@ async def _prepare_deliveries(event: dict, timestamp: datetime) -> bool:
         return True
 
     trip = await db.trips.find_one(
-        {"id": event["trip_id"]}, {"_id": 0, "user_ids": 1, "name": 1},
+        {"id": event["trip_id"]}, {"_id": 0, "user_ids": 1, "name": 1, "owner_id": 1, "admin_ids": 1},
     )
     if not trip:
         await db.notification_outbox.update_one(
@@ -601,11 +633,13 @@ async def _prepare_deliveries(event: dict, timestamp: datetime) -> bool:
 
     explicit_recipients = event.get("recipient_user_ids")
     actor_user_id = event.get("actor_user_id")
-    recipients = (
-        [uid for uid in explicit_recipients if uid and uid != actor_user_id]
-        if isinstance(explicit_recipients, list)
-        else recipient_user_ids(trip, actor_user_id or "")
-    )
+    definition = _EVENT_DEFINITIONS[event["event_type"]]
+    if definition.get("admin_only"):
+        recipients = _join_admin_recipients(trip, actor_user_id or "")
+    elif event["event_type"].startswith("join.") or isinstance(explicit_recipients, list):
+        recipients = [uid for uid in (explicit_recipients or []) if uid and uid != actor_user_id]
+    else:
+        recipients = recipient_user_ids(trip, actor_user_id or "")
     devices: list[dict] = []
     if recipients:
         cursor = db.push_devices.find(
@@ -637,7 +671,10 @@ async def _prepare_deliveries(event: dict, timestamp: datetime) -> bool:
         })
 
     event["deliveries"] = deliveries
-    event["trip_name"] = notification_trip_name(trip.get("name"))
+    event["trip_name"] = (
+        notification_label(trip.get("name"), JOIN_TITLE_MAX_LENGTH)
+        if event["event_type"].startswith("join.") else notification_trip_name(trip.get("name"))
+    )
     event["delivery_snapshot_at"] = timestamp
     await db.notification_outbox.update_one(
         {"event_key": event["event_key"]},
@@ -698,6 +735,42 @@ async def _persist_delivery_state(event: dict, timestamp: datetime) -> None:
     )
 
 
+async def _recheck_join_deliveries(event: dict, due: list[dict]) -> list[dict]:
+    event_type = event["event_type"]
+    trip = await db.trips.find_one(
+        {"id": event["trip_id"]}, {"_id": 0, "user_ids": 1, "owner_id": 1, "admin_ids": 1},
+    )
+    recipients: set[str] = set()
+    if trip:
+        if _EVENT_DEFINITIONS[event_type].get("admin_only"):
+            recipients.update(_join_admin_recipients(trip, event.get("actor_user_id") or ""))
+        else:
+            recipients.update(event.get("recipient_user_ids") or [])
+            if event_type == "join.request.approved":
+                recipients.intersection_update(trip.get("user_ids", []))
+
+    bindings = [
+        {key: delivery[key] for key in ("installation_id", "user_id", "token")}
+        for delivery in due if delivery.get("user_id") in recipients
+    ]
+    active = set()
+    if bindings:
+        rows = await db.push_devices.find(
+            {"active": True, "platform": "android", "$or": bindings},
+            {"_id": 0, "installation_id": 1, "user_id": 1, "token": 1},
+        ).to_list(length=len(bindings))
+        active = {(row["installation_id"], row["user_id"], row["token"]) for row in rows}
+
+    permitted = []
+    for delivery in due:
+        if (delivery["installation_id"], delivery.get("user_id"), delivery["token"]) in active:
+            permitted.append(delivery)
+        else:
+            delivery.update({"status": "dead", "last_error": "join_delivery_no_longer_eligible",
+                             "next_attempt_at": None})
+    return permitted
+
+
 async def _send_due_deliveries(event: dict, timestamp: datetime) -> None:
     deliveries = event.get("deliveries", [])
     due = [
@@ -708,7 +781,14 @@ async def _send_due_deliveries(event: dict, timestamp: datetime) -> None:
     if not due:
         return
 
-    if event.get("event_type") == "chat.message.created":
+    if event["event_type"].startswith("join."):
+        permitted = await _recheck_join_deliveries(event, due)
+        if len(permitted) != len(due):
+            await _persist_delivery_state(event, timestamp)
+        due = permitted
+        if not due:
+            return
+    elif event.get("event_type") == "chat.message.created":
         from services.community_safety import chat_recipient_allowed
 
         trip = await db.trips.find_one({"id": event["trip_id"]}, {"_id": 0, "user_ids": 1})

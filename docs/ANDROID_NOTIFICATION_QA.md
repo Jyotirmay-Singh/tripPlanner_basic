@@ -64,7 +64,7 @@ Do not print environment-variable values or credential contents while gathering 
 ## Fresh-install registration gate
 
 1. Fresh-install the same APK on both devices and sign in as Member.
-2. Grant notification permission and confirm the **Trip activity** channel exists at high
+2. Grant notification permission and confirm the **Group activity** channel exists at high
    importance with sound and Android-controlled lock-screen visibility.
 3. Foreground each device and allow synchronization to finish.
 4. In a redacted MongoDB query, require exactly two active, unique Android installations owned by
@@ -104,13 +104,20 @@ Allow two minutes for display and 20 minutes for a terminal Expo receipt. Run on
 | Settlement marked paid | Background | Member's two active devices, not recorder | `{payer} settled {symbol}{grouped amount} to {receiver}` / `(trip name)` | Activity trip Settle Up and matching settlement |
 | UPI payment confirmed | Background | Initiating payer only, not confirming reviewer | `{payer} partly paid …` or `{payer} settled …` using the posted trip amount / `(trip name)` | Activity trip Settle Up and matching payment attempt |
 | UPI confirmation requested / not received / review closed | Background | Existing workflow-specific audience | Existing generic workflow title / trip name | Activity trip Settle Up and matching payment attempt |
-| Join request created | One owner/admin device foreground and one background | Current owner/admin devices only, not Requester or non-admins | `Join request received` / trip name | Members request view and matching request |
-| First-trip request rejected | Background | Zero-trip Requester's active devices | `Join request declined` / trip name | Request status and locally authorized admin reason |
-| First-trip request approved | Swiped away, not force-stopped | Zero-trip Requester's active devices | `Join request approved` / trip name | Newly joined trip summary |
+| Join request created | One owner/admin device foreground and one background | Current owner and admins | `Join request received · {group name}` | Matching pending request in Members |
+| First-trip request declined | Background | Requester and current owner/admins other than the deciding admin | `Join request declined · {group name}` | Requester's status screen or Members for admins |
+| First-trip request approved | Swiped away | Requester and current owner/admins other than the deciding admin | `Join request approved · {group name}` | Group summary for the requester or Members for admins |
+| Direct join by code or invite link | Foreground and background | Current owner and admins | `Member joined · {group name}` | Members |
+
+For a direct join, exercise a new individual, a new family, and matching-Gmail claims for both
+individuals and family members. For each join alert check one title of up to 72 characters with
+the group name at the end, no supporting line, and action-only copy if the name is unavailable.
+Release the Android routing support before deploying the new join events. Older builds can display
+the alert. Tap navigation for the new event types requires the updated app.
 
 For every positive case require:
 
-- the exact action-first title and supporting line, one notification per eligible active
+- the exact title and any supporting line listed in the matrix, one notification per eligible active
   installation, and sound/banner appropriate to the device state;
 - only the allowlisted rich fields for the event: snapshotted sender name for chat; actor plus
   description/category for expense; or duplicate-safe payer/receiver names, canonical amount, and
@@ -120,7 +127,7 @@ For every positive case require:
 - a white monochrome **TS** status icon and the configured mint notification accent;
 - `payloadVersion=1`, the exact `eventKey`, `eventType`, `tripId`, `sourceId`, target, and exactly one
   matching typed source key: `expenseId`, `messageId`, `paymentId`, `settlementId`,
-  `paymentAttemptId`, or `requestId`;
+  `paymentAttemptId`, `requestId`, or `membershipChangeId`;
 - correct authorized warm and cold-start navigation; repeated taps must not duplicate navigation;
 - expected enqueue, recipient count, device count, ticket status, final receipt status, and measured
   sender-to-display latency on both devices.
@@ -134,7 +141,12 @@ Record each row independently as Pass, Fail, or Blocked.
 | Pending settlement | No push |
 | Cancelled budget confirmation | No push |
 | Expense/payment/chat edits or deletes | No push |
-| Cancelled join request | No push |
+| Cancelled request, join preview, invalid invite/code, or existing member rejoins without a roster change | No push |
+| Duplicate request, repeated approval, or concurrent direct joins by the same account | One push per eligible installation for the saved change |
+| Admin demoted or removed before a queued join alert is retried | No delivery to that account |
+| Installation disabled or signed into a different account before retry | No delivery to that installation |
+| Pending-request alert tapped after the request was resolved | Members opens with the current list |
+| Admin alert tapped after demotion | Navigation is blocked |
 | Repeating an already-paid settlement update | No additional push |
 | Actor performs the action | No self-notification |
 | Former member | No notification after access removal |

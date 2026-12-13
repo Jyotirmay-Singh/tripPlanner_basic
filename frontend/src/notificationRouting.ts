@@ -16,7 +16,10 @@ export type NotificationEventType =
   | 'chat.message.created'
   | 'join.request.created'
   | 'join.request.approved'
-  | 'join.request.rejected';
+  | 'join.request.rejected'
+  | 'join.request.approved_for_admins'
+  | 'join.request.rejected_for_admins'
+  | 'join.member.joined';
 
 export type NotificationRouteData = {
   payloadVersion: 1 | 2;
@@ -32,6 +35,7 @@ export type NotificationRouteData = {
   paymentAttemptId?: string;
   messageId?: string;
   requestId?: string;
+  membershipChangeId?: string;
   intentId?: string;
   correctionId?: string;
 };
@@ -47,7 +51,7 @@ export type ParsedNotificationRouteData = NotificationRouteData | LegacyNotifica
 
 const EVENT_RULES: Record<NotificationEventType, {
   target: NotificationTarget;
-  idKey: 'expenseId' | 'paymentId' | 'settlementId' | 'paymentAttemptId' | 'messageId' | 'requestId' | 'intentId' | 'correctionId';
+  idKey: typeof EVENT_ID_KEYS[number];
 }> = {
   'settlement.approval_requested': { target: 'settle_up', idKey: 'intentId' },
   'settlement.allocation_applied': { target: 'settle_up', idKey: 'intentId' },
@@ -67,9 +71,13 @@ const EVENT_RULES: Record<NotificationEventType, {
   'join.request.created': { target: 'trip_members', idKey: 'requestId' },
   'join.request.approved': { target: 'trip_summary', idKey: 'requestId' },
   'join.request.rejected': { target: 'join_request', idKey: 'requestId' },
+  'join.request.approved_for_admins': { target: 'trip_members', idKey: 'requestId' },
+  'join.request.rejected_for_admins': { target: 'trip_members', idKey: 'requestId' },
+  'join.member.joined': { target: 'trip_members', idKey: 'membershipChangeId' },
 };
 const EVENT_ID_KEYS = [
   'expenseId', 'paymentId', 'settlementId', 'paymentAttemptId', 'messageId', 'requestId', 'intentId', 'correctionId',
+  'membershipChangeId',
 ] as const;
 
 function validEventKey(value: unknown): value is string {
@@ -156,6 +164,10 @@ export function notificationHref(value: unknown): string | null {
       return `/trip/${tripId}?tab=chat&messageId=${sourceId}`;
     case 'join.request.created':
       return `/trip/${tripId}?tab=members&requestId=${sourceId}`;
+    case 'join.request.approved_for_admins':
+    case 'join.request.rejected_for_admins':
+    case 'join.member.joined':
+      return `/trip/${tripId}?tab=members`;
     case 'join.request.approved':
       return `/trip/${tripId}`;
     case 'join.request.rejected':

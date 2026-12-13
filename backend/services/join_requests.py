@@ -199,7 +199,8 @@ async def active_request(trip_id: str, requester_user_id: str) -> Optional[dict]
 
 
 async def create_request(trip: dict, user: dict, member_id: str,
-                         family_member_id: Optional[str], invite_id: Optional[str] = None) -> dict:
+                         family_member_id: Optional[str], invite_id: Optional[str] = None) -> tuple[dict, bool]:
+    """Return the request and whether this call created it."""
     if user["id"] in trip.get("user_ids", []):
         _fail(409, "already_joined", "You already belong to this group")
     target = resolve_target(trip, member_id, family_member_id)
@@ -226,7 +227,7 @@ async def create_request(trip: dict, user: dict, member_id: str,
     current = await active_request(trip["id"], user["id"])
     if current:
         if _same_target(current, member_id, family_member_id):
-            return current
+            return current, False
         _fail(409, "active_join_request", "Cancel your pending request before choosing another person")
 
     cooldown_after = now_utc() - RETRY_COOLDOWN
@@ -278,10 +279,10 @@ async def create_request(trip: dict, user: dict, member_id: str,
     except DuplicateKeyError:
         current = await active_request(trip["id"], user["id"])
         if current and _same_target(current, member_id, family_member_id):
-            return current
+            return current, False
         _fail(409, "active_join_request", "You already have a pending request for this group")
     document.pop("_id", None)
-    return document
+    return document, True
 
 
 async def get_request_for_user(request_id: str, user_id: str) -> dict:

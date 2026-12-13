@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import {
@@ -17,9 +17,11 @@ import { Button, Card, Icon, Input } from './ui';
 type Props = {
   tripId: string;
   onRosterChanged: () => void | Promise<void>;
+  focusRequestId?: string;
+  onFocusRequest?: (view: View) => void;
 };
 
-export default function JoinRequestsPanel({ tripId, onRosterChanged }: Props) {
+export default function JoinRequestsPanel({ tripId, onRosterChanged, focusRequestId, onFocusRequest }: Props) {
   const { colors } = useTheme();
   const [requests, setRequests] = useState<JoinRequestView[]>([]);
   const [loading, setLoading] = useState(true);
@@ -28,6 +30,8 @@ export default function JoinRequestsPanel({ tripId, onRosterChanged }: Props) {
   const [approveCandidate, setApproveCandidate] = useState<JoinRequestView | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [reason, setReason] = useState('');
+  const focusedRequestView = useRef<View>(null);
+  const scrolledRequestId = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -97,14 +101,23 @@ export default function JoinRequestsPanel({ tripId, onRosterChanged }: Props) {
       {error ? <T testID="join-requests-error" variant="caption" color={colors.danger}>{error}</T> : null}
 
       {requests.map((request) => {
+        const focused = request.id === focusRequestId;
         const isRejecting = rejectingId === request.id;
         const familyContext = request.target.kind === 'family_member'
           ? ` in ${request.target.family_name}` : '';
         return (
           <View
             key={request.id}
+            ref={focused ? focusedRequestView : undefined}
+            collapsable={focused ? false : undefined}
+            onLayout={focused ? () => {
+              if (!focusedRequestView.current || !onFocusRequest || scrolledRequestId.current === request.id) return;
+              scrolledRequestId.current = request.id;
+              onFocusRequest(focusedRequestView.current);
+            } : undefined}
             testID={`join-request-${request.id}`}
-            style={[styles.request, { borderTopColor: colors.border }]}
+            style={[styles.request, { borderTopColor: colors.border },
+              focused && { backgroundColor: colors.surfaceMuted }]}
           >
             <View style={styles.requestCopy}>
               <T style={styles.flex}>

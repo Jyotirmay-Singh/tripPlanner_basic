@@ -12,6 +12,7 @@ import {
 } from './notificationRouting';
 import { syncPushRegistrationIfEligible } from './pushNotifications';
 import { publishFinancialChange } from './financialRefresh';
+import { canManageMembers, type RoleTrip } from './permissions';
 
 
 function pushDiagnostic(event: string, data: Record<string, unknown> = {}): void {
@@ -90,9 +91,14 @@ export default function PushNotificationCoordinator() {
       return;
     }
     let cancelled = false;
-    const authorization = pendingRoute.payloadVersion === 1 && pendingRoute.target === 'join_request'
+    const authorization = pendingRoute.target === 'join_request'
       ? api(`/trips/join-requests/${pendingRoute.sourceId}`)
-      : api(`/trips/${pendingRoute.tripId}`);
+      : api<RoleTrip>(`/trips/${pendingRoute.tripId}`).then((trip) => {
+        if (pendingRoute.target === 'trip_members'
+          && (!trip?.user_ids?.includes(userId) || !canManageMembers(trip, userId))) {
+          throw Object.assign(new Error('Group admin access required'), { status: 403 });
+        }
+      });
     authorization
       .then(() => {
         if (cancelled) return;

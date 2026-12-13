@@ -38,19 +38,19 @@ async def request_existing_person(
     user=Depends(get_current_user),
 ):
     trip, invite = await resolve_join_credential(body.code, body.invite_token)
-    document = await create_request(
+    document, created = await create_request(
         trip, user, body.member_id, body.family_member_id,
         invite_id=invite.get("id") if invite else None,
     )
     await record_invite_use(invite)
-    await enqueue_notification_event(
-        event_type="join.request.created",
-        source_id=document["id"],
-        trip_id=trip["id"],
-        actor_user_id=user["id"],
-        recipient_user_ids_override=trip.get("admin_ids", []),
-        background_tasks=background_tasks,
-    )
+    if created:
+        await enqueue_notification_event(
+            event_type="join.request.created",
+            source_id=document["id"],
+            trip_id=trip["id"],
+            actor_user_id=user["id"],
+            background_tasks=background_tasks,
+        )
     return request_payload(document)
 
 
@@ -74,6 +74,19 @@ async def admin_join_requests(
     return [request_payload(row, admin=True) for row in await list_requests(trip_id, status)]
 
 
+async def _notify_decision(document: dict, event_type: str, background_tasks: BackgroundTasks) -> None:
+    event = {
+        "source_id": document["id"],
+        "trip_id": document["trip_id"],
+        "actor_user_id": document["decided_by_user_id"],
+        "background_tasks": background_tasks,
+    }
+    await enqueue_notification_event(
+        event_type=event_type, recipient_user_ids_override=[document["requester_user_id"]], **event,
+    )
+    await enqueue_notification_event(event_type=f"{event_type}_for_admins", **event)
+
+
 @router.post("/trips/{trip_id}/join-requests/{request_id}/approve")
 async def approve_join_request(
     trip_id: str,
@@ -84,14 +97,8 @@ async def approve_join_request(
     trip = await _trip_admin_or_403(trip_id, user)
     original = await _request_for_trip_or_404(trip_id, request_id)
     document, _trip = await approve_request(request_id, user["id"])
-    await enqueue_notification_event(
-        event_type="join.request.approved",
-        source_id=document["id"],
-        trip_id=trip_id,
-        actor_user_id=user["id"],
-        recipient_user_ids_override=[original["requester_user_id"]],
-        background_tasks=background_tasks,
-    )
+    if original["status"] != "approved":
+        await _notify_decision(document, "join.request.approved", background_tasks)
     await record_admin_action(
         user, "join_request.approved", trip=trip, resource_type="join_request",
         resource_id=request_id, changed_fields=("status", "reviewed_by", "reviewed_at"),
@@ -108,16 +115,9 @@ async def reject_join_request(
     user=Depends(get_current_user),
 ):
     trip = await _trip_admin_or_403(trip_id, user)
-    original = await _request_for_trip_or_404(trip_id, request_id)
+    await _request_for_trip_or_404(trip_id, request_id)
     document = await reject_request(request_id, user["id"], body.reason)
-    await enqueue_notification_event(
-        event_type="join.request.rejected",
-        source_id=document["id"],
-        trip_id=trip_id,
-        actor_user_id=user["id"],
-        recipient_user_ids_override=[original["requester_user_id"]],
-        background_tasks=background_tasks,
-    )
+    await _notify_decision(document, "join.request.rejected", background_tasks)
     await record_admin_action(
         user, "join_request.rejected", trip=trip, resource_type="join_request",
         resource_id=request_id, changed_fields=("status", "reason", "reviewed_by", "reviewed_at"),

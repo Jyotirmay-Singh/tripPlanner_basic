@@ -7,12 +7,13 @@ const SOURCE_ID = '87654321-4321-4765-8123-210987654321';
 function payload(
   eventType: 'expense.created' | 'payment.recorded' | 'settlement.paid' | 'chat.message.created'
     | 'join.request.created' | 'join.request.approved' | 'join.request.rejected'
+    | 'join.request.approved_for_admins' | 'join.request.rejected_for_admins' | 'join.member.joined'
     | 'payment_attempt.confirmation_requested' | 'payment_attempt.confirmed'
     | 'payment_attempt.not_received' | 'payment_attempt.review_closed',
   target: 'trip_expenses' | 'settle_up' | 'trip_chat' | 'trip_members'
     | 'trip_summary' | 'join_request',
   idKey: 'expenseId' | 'paymentId' | 'settlementId' | 'paymentAttemptId'
-    | 'messageId' | 'requestId',
+    | 'messageId' | 'requestId' | 'membershipChangeId',
 ) {
   return {
     payloadVersion: 1,
@@ -56,6 +57,18 @@ describe('notification routing', () => {
     expect(notificationHref({
       eventKey: 'expense.created:legacy-id', tripId: TRIP_ID, target: 'trip_expenses',
     })).toBe(`/trip/${TRIP_ID}?tab=expenses`);
+  });
+
+  it('opens Members for admin outcomes and direct joins and validates their IDs', () => {
+    for (const eventType of ['join.request.approved_for_admins', 'join.request.rejected_for_admins'] as const) {
+      const decision = payload(eventType, 'trip_members', 'requestId');
+      expect(notificationHref(decision)).toBe(`/trip/${TRIP_ID}?tab=members`);
+      expect(notificationHref({ ...decision, target: 'join_request' })).toBeNull();
+    }
+    const joined = payload('join.member.joined', 'trip_members', 'membershipChangeId');
+    expect(notificationHref(joined)).toBe(`/trip/${TRIP_ID}?tab=members`);
+    expect(notificationHref({ ...joined, membershipChangeId: TRIP_ID })).toBeNull();
+    expect(notificationHref({ ...joined, requestId: SOURCE_ID })).toBeNull();
   });
 
   it('separates reviewed action identity from navigation source and accepts retained reviewed v1 keys', () => {

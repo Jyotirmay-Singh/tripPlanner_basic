@@ -9,6 +9,11 @@
 - Shared in-app notifications offer **Show more** and **Show less** when their three-line preview
   overflows. Long notifications stay visible for reading and can be dismissed at any time.
   This describes the current source.
+- Android group join alerts use one line with the action and group name. Owners and admins receive
+  new requests, decisions made by another admin, and successful direct joins. Requesters receive
+  their own approval or decline. Pending-request taps focus the corresponding row in **Members**.
+  Admin audiences and device registrations are checked again before each delivery attempt.
+  Physical Android and hosted push verification remain open.
 
 ## Community access update
 

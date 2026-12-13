@@ -64,8 +64,8 @@ const SOURCE_ID = '87654321-4321-4765-8123-210987654321';
 
 function payload(
   eventType: 'expense.created' | 'payment.recorded' | 'settlement.paid' | 'chat.message.created'
-    | 'join.request.rejected',
-  target: 'trip_expenses' | 'settle_up' | 'trip_chat' | 'join_request',
+    | 'join.request.rejected' | 'join.request.created' | 'join.request.approved_for_admins',
+  target: 'trip_expenses' | 'settle_up' | 'trip_chat' | 'join_request' | 'trip_members',
   idKey: 'expenseId' | 'paymentId' | 'settlementId' | 'messageId' | 'requestId',
 ) {
   return {
@@ -188,6 +188,35 @@ describe('Android push notification coordinator', () => {
 
     expect(mockApi).toHaveBeenCalledWith(`/trips/join-requests/${SOURCE_ID}`);
     expect(mockRouterPush).toHaveBeenCalledWith(`/join-trip?requestId=${SOURCE_ID}`);
+  });
+
+  it('opens the pending request for a current group admin', async () => {
+    mockGetLastResponse.mockReturnValue(response(
+      'notification-admin', payload('join.request.created', 'trip_members', 'requestId'),
+    ));
+    mockApi.mockResolvedValue({ id: TRIP_ID, user_ids: ['user-1'], admin_ids: ['user-1'] });
+
+    await renderCoordinator();
+    await flushAsyncWork();
+
+    expect(mockApi).toHaveBeenCalledWith(`/trips/${TRIP_ID}`);
+    expect(mockRouterPush).toHaveBeenCalledWith(`/trip/${TRIP_ID}?tab=members&requestId=${SOURCE_ID}`);
+  });
+
+  it.each([
+    { user_ids: ['user-1'], admin_ids: [] },
+    { user_ids: ['other-user'], admin_ids: ['user-1'] },
+  ])('rejects an admin alert tap without current group membership and role', async (trip) => {
+    mockGetLastResponse.mockReturnValue(response(
+      'notification-admin', payload('join.request.approved_for_admins', 'trip_members', 'requestId'),
+    ));
+    mockApi.mockResolvedValue({ id: TRIP_ID, ...trip });
+
+    await renderCoordinator();
+    await flushAsyncWork();
+
+    expect(mockApi).toHaveBeenCalledWith(`/trips/${TRIP_ID}`);
+    expect(mockRouterPush).not.toHaveBeenCalled();
   });
 
   it('routes a background response once and rejects invalid or duplicate notifications', async () => {

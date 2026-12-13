@@ -240,6 +240,18 @@ def test_recipient_resolution_excludes_actor_and_duplicates():
             "join.request.rejected", "join_request", "requestId",
             "Join request declined",
         ),
+        (
+            "join.request.approved_for_admins", "trip_members", "requestId",
+            "Join request approved",
+        ),
+        (
+            "join.request.rejected_for_admins", "trip_members", "requestId",
+            "Join request declined",
+        ),
+        (
+            "join.member.joined", "trip_members", "membershipChangeId",
+            "Member joined",
+        ),
     ],
 )
 def test_payload_is_private_versioned_and_contains_typed_routing_data(
@@ -260,13 +272,17 @@ def test_payload_is_private_versioned_and_contains_typed_routing_data(
     }
     message = notifications.build_expo_message(event, {"token": VALID_TOKEN})
 
-    assert message["title"] == title
-    expected_body = (
-        "(Weekend in Goa)"
-        if event_type in notifications._RICH_CONTEXT_EVENT_TYPES
-        else "Weekend in Goa"
-    )
-    assert message["body"] == expected_body
+    if event_type.startswith("join."):
+        assert message["title"] == f"{title} · Weekend in Goa"
+        assert "body" not in message
+    else:
+        assert message["title"] == title
+        expected_body = (
+            "(Weekend in Goa)"
+            if event_type in notifications._RICH_CONTEXT_EVENT_TYPES
+            else "Weekend in Goa"
+        )
+        assert message["body"] == expected_body
     assert message["channelId"] == "trip_activity"
     assert message["priority"] == "high"
     assert message["data"] == {
@@ -462,14 +478,11 @@ def test_old_queued_activity_without_rich_metadata_keeps_generic_title(
     assert message["body"] == "(Goa Weekend)"
 
 
-def test_incomplete_upi_and_join_workflow_copy_remains_unchanged():
+def test_incomplete_upi_workflow_copy_remains_unchanged():
     cases = [
         ("payment_attempt.confirmation_requested", "Confirm a UPI payment"),
         ("payment_attempt.not_received", "UPI payment needs review"),
         ("payment_attempt.review_closed", "UPI payment review closed"),
-        ("join.request.created", "Join request received"),
-        ("join.request.approved", "Join request approved"),
-        ("join.request.rejected", "Join request declined"),
     ]
     for event_type, title in cases:
         event = {
@@ -482,6 +495,22 @@ def test_incomplete_upi_and_join_workflow_copy_remains_unchanged():
         message = notifications.build_expo_message(event, {"token": VALID_TOKEN})
         assert message["title"] == title
         assert message["body"] == "Goa Weekend"
+
+
+def test_join_title_bounds_group_name_and_omits_missing_context():
+    event = {
+        "event_key": f"join.request.approved:{SOURCE_ID}",
+        "event_type": "join.request.approved",
+        "source_id": SOURCE_ID,
+        "trip_id": TRIP_ID,
+    }
+    token = {"token": VALID_TOKEN}
+    assert notifications.build_expo_message(event, token)["title"] == "Join request approved"
+    event["trip_name"] = "Goa\nTrip " + "x" * 90
+    title = notifications.build_expo_message(event, token)["title"]
+    assert title.startswith("Join request approved · Goa Trip ")
+    assert len(title) == 72
+    assert title.endswith("…")
 
 
 def test_trip_name_is_single_line_bounded_and_has_a_generic_fallback():
@@ -737,7 +766,7 @@ def test_rich_payment_payload_excludes_notes_contacts_receipts_and_credentials()
         assert private_value not in rendered
 
 
-def test_join_event_stores_only_the_explicit_private_audience(monkeypatch):
+def test_join_request_event_uses_live_admin_audience_and_omits_personal_copy(monkeypatch):
     outbox = SimpleNamespace(insert_one=AsyncMock())
     monkeypatch.setattr(notifications, "PUSH_NOTIFICATIONS_ENABLED", True)
     monkeypatch.setattr(notifications, "db", SimpleNamespace(notification_outbox=outbox))
@@ -760,7 +789,7 @@ def test_join_event_stores_only_the_explicit_private_audience(monkeypatch):
 
     assert inserted is True
     document = outbox.insert_one.await_args.args[0]
-    assert document["recipient_user_ids"] == ["admin-1", "admin-2"]
+    assert document["recipient_user_ids"] is None
     assert "requester_email" not in document
     assert "target_name" not in document
     assert "target_email" not in document
@@ -935,6 +964,98 @@ def test_delivery_snapshot_honors_explicit_request_recipient_outside_trip_member
     assert run(notifications._prepare_deliveries(event, timestamp)) is True
     assert devices.find.call_args.args[0]["user_id"]["$in"] == ["requester-1"]
     assert [delivery["user_id"] for delivery in event["deliveries"]] == ["requester-1"]
+
+
+@pytest.mark.parametrize("event_type", [
+    "join.request.created", "join.request.approved_for_admins",
+    "join.request.rejected_for_admins", "join.member.joined",
+])
+def test_admin_join_snapshot_targets_current_owner_and_admins(monkeypatch, event_type):
+    event = {
+        "event_key": f"{event_type}:{SOURCE_ID}", "event_type": event_type,
+        "trip_id": TRIP_ID, "actor_user_id": "acting-admin",
+        "recipient_user_ids": ["member"],  # A legacy stored list cannot bypass the live roles.
+    }
+    trip = {
+        "user_ids": ["owner", "admin", "acting-admin", "member"], "owner_id": "owner",
+        "admin_ids": ["admin", "acting-admin", "departed-admin"],
+    }
+    devices = SimpleNamespace(find=Mock(return_value=FakeCursor([])))
+    monkeypatch.setattr(notifications, "db", SimpleNamespace(
+        trips=SimpleNamespace(find_one=AsyncMock(return_value=trip)),
+        push_devices=devices, notification_outbox=SimpleNamespace(update_one=AsyncMock()),
+    ))
+
+    assert run(notifications._prepare_deliveries(event, now_utc())) is True
+    assert devices.find.call_args.args[0] == {
+        "user_id": {"$in": ["owner", "admin"]}, "active": True, "platform": "android",
+    }
+
+
+def test_admin_join_retry_skips_demoted_admin_and_inactive_or_reassigned_devices(monkeypatch):
+    now = now_utc()
+    deliveries = [
+        {"installation_id": installation, "user_id": user, "token": f"token-{installation}",
+         "status": "retry", "next_attempt_at": now}
+        for installation, user in [
+            ("owner-a", "owner"), ("owner-b", "owner"), ("disabled", "owner"),
+            ("reassigned", "owner"), ("demoted", "former-admin"), ("actor", "decider"),
+        ]
+    ]
+    event_type = "join.request.approved_for_admins"
+    event = {
+        "event_key": f"{event_type}:{SOURCE_ID}", "event_type": event_type,
+        "source_id": SOURCE_ID, "trip_id": TRIP_ID, "actor_user_id": "decider",
+        "deliveries": deliveries,
+    }
+    trip = {
+        "user_ids": ["owner", "former-admin", "decider"], "owner_id": "owner",
+        "admin_ids": ["decider"],
+    }
+    rows = [{key: row[key] for key in ("installation_id", "user_id", "token")} for row in deliveries[:2]]
+    devices = SimpleNamespace(find=Mock(return_value=FakeCursor(rows)))
+    post = AsyncMock(return_value=(200, {"data": [{"status": "ok", "id": "a"}, {"status": "ok", "id": "b"}]}))
+    monkeypatch.setattr(notifications, "_expo_post", post)
+    monkeypatch.setattr(notifications, "db", SimpleNamespace(
+        trips=SimpleNamespace(find_one=AsyncMock(return_value=trip)),
+        push_devices=devices, notification_outbox=SimpleNamespace(update_one=AsyncMock()),
+    ))
+
+    run(notifications._send_due_deliveries(event, now))
+
+    query = devices.find.call_args.args[0]
+    assert query["active"] is True and query["platform"] == "android"
+    assert query["$or"] == [
+        {key: row[key] for key in ("installation_id", "user_id", "token")} for row in deliveries[:4]
+    ]
+    assert [message["to"] for message in post.await_args.args[1]] == ["token-owner-a", "token-owner-b"]
+    assert [delivery["status"] for delivery in deliveries[2:]] == ["dead"] * 4
+
+
+@pytest.mark.parametrize(("event_type", "member", "can_receive"), [
+    ("join.request.rejected", False, True),
+    ("join.request.approved", True, True),
+    ("join.request.approved", False, False),
+])
+def test_requester_alert_rechecks_installed_account_and_approval_access(monkeypatch, event_type, member, can_receive):
+    binding = {"installation_id": "requester-device", "user_id": "requester", "token": VALID_TOKEN}
+    delivery = dict(binding, status="retry")
+    trip = {"user_ids": ["owner", "requester"] if member else ["owner"]}
+    devices = SimpleNamespace(find=Mock(return_value=FakeCursor([binding])))
+    monkeypatch.setattr(notifications, "db", SimpleNamespace(
+        trips=SimpleNamespace(find_one=AsyncMock(return_value=trip)), push_devices=devices,
+    ))
+    event = {"event_type": event_type, "trip_id": TRIP_ID, "recipient_user_ids": ["requester"]}
+
+    permitted = run(notifications._recheck_join_deliveries(event, [delivery]))
+
+    if can_receive:
+        assert permitted == [delivery]
+        assert devices.find.call_args.args[0]["$or"] == [binding]
+    else:
+        assert permitted == []
+        assert delivery["status"] == "dead"
+        devices.find.assert_not_called()
 
 
 def test_delivery_snapshot_deduplicates_tokens_and_skips_incomplete_devices(monkeypatch):

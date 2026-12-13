@@ -226,11 +226,17 @@ Settled groups remain tappable and can still be opened normally.
   - An owner/admin can **Approve** or **Reject** the request and may include an optional rejection
     reason. Approval links your account to the existing person; if an old Gmail was saved, your Gmail
     replaces it while the old value remains in the request's audit record.
-  - The requester receives a device notification identifying the group when the request is approved
-    or declined. It never includes an admin note. Tapping a declined notification returns to the
-    request status, where an authorized requester can view that note.
+  - With Android notifications enabled, the owner and group admins get **Join request received**
+    and can tap it to open the pending request in **Members**. The requester sees the submission in
+    the app.
+  - The requester and the other group admins get **Join request approved** or **Join request
+    declined**. For the requester, a tap opens the group after approval or the request status after
+    a decline. For admins, it opens **Members**. Each alert is one line with the group name. The
+    review note is available to the requester on the request status screen.
   - After rejection, you can choose a different person immediately, but must wait **24 hours** before
     requesting the same person again.
+- When someone joins directly by code or invite link, including through a matching Gmail claim,
+  the owner and group admins get **Member joined** with the group name. A tap opens **Members**.
 - If nobody listed is you, tap **None of these is me**, then choose:
   - **New individual** — create your own standalone person and join immediately.
   - **New family** — start a family group and list its members (**list yourself first** — you become

@@ -240,8 +240,9 @@ export default function TripDetail() {
     tab: tabParam,
     expenseId: notificationExpenseId,
     messageId: notificationMessageId,
+    requestId: notificationRequestId,
   } = useLocalSearchParams<{
-    id: string; tab?: string; expenseId?: string; messageId?: string;
+    id: string; tab?: string; expenseId?: string; messageId?: string; requestId?: string;
   }>();
   const { colors } = useTheme();
   const {
@@ -289,7 +290,7 @@ export default function TripDetail() {
   // Handles both a cold notification launch and a tap while this trip screen is already mounted.
   useEffect(() => {
     setTab(tripTabFromParam(tabParam));
-  }, [tabParam]);
+  }, [tabParam, notificationRequestId]);
   const [token, setToken] = useState<string | null>(null);
   const [viewerUri, setViewerUri] = useState<string | null>(null);
   const [viewerExpenseId, setViewerExpenseId] = useState<string | null>(null);
@@ -298,7 +299,16 @@ export default function TripDetail() {
   const [expandedShares, setExpandedShares] = useState<Record<string, boolean>>({});
   const [paymentDetailsExpanded, setPaymentDetailsExpanded] = useState(false);
   const notificationScrollRef = useRef<ExpenseSearchScreenRef>(null);
+  const tripScrollRef = useRef<ScrollView>(null);
+  const tripScrollContentRef = useRef<View>(null);
   const focusedExpenseId = useRef<string | null>(null);
+  const focusJoinRequest = useCallback((view: View) => {
+    const content = tripScrollContentRef.current;
+    if (!content) return;
+    view.measureLayout(content, (_x, y) => {
+      tripScrollRef.current?.scrollTo({ y: Math.max(0, y - SPACING.sm), animated: true });
+    }, () => {});
+  }, []);
 
   useEffect(() => {
     focusedExpenseId.current = null;
@@ -807,11 +817,13 @@ export default function TripDetail() {
         </ExpenseSearchScreen>
       ) : (
       <ScrollView
+        ref={tripScrollRef}
         contentContainerStyle={{ padding: SPACING.lg, alignItems: 'center' }}
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={load} tintColor={colors.primary} />}
       >
-        <View style={{ width: '100%', maxWidth: CONTENT_MAX_WIDTH, gap: SPACING.md }}>
+        <View ref={tripScrollContentRef} collapsable={false}
+          style={{ width: '100%', maxWidth: CONTENT_MAX_WIDTH, gap: SPACING.md }}>
           {tripHeader}
 
           {tab === 'summary' && (() => {
@@ -1078,7 +1090,9 @@ export default function TripDetail() {
               ) : null}
               {!offlineView ? <MembershipCard tripId={trip.id} /> : null}
               {meCanManageMembers && !offlineView ? (
-                <JoinRequestsPanel tripId={trip.id} onRosterChanged={load} />
+                <JoinRequestsPanel key={`${trip.id}:${notificationRequestId ?? ''}`}
+                  tripId={trip.id} onRosterChanged={load} focusRequestId={notificationRequestId}
+                  onFocusRequest={focusJoinRequest} />
               ) : null}
               {meCanManageMembers && !offlineView ? (
                 <Card onPress={() => router.push(`/trip/${id}/add-member`)} testID="trip-add-member"
