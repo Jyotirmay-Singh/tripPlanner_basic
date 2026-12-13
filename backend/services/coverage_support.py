@@ -20,10 +20,17 @@ CONVERSION_EVIDENCE_FIELDS = (
 )
 
 
+REVIEW_ERROR_MESSAGES = {
+    "history_admin_review_required": "Historical payment records need financial review.",
+    "historical_identity_admin_review_required": "A historical member record needs financial review before this payment can continue.",
+    "reasoned_admin_action_required": "This action requires permission and a review reason.",
+}
+
+
 class CoverageError(ValueError):
     def __init__(self, code, message=None):
         self.code = code
-        super().__init__(message or code.replace("_", " "))
+        super().__init__(message or REVIEW_ERROR_MESSAGES.get(code, code.replace("_", " ")))
 
 
 def record_errors(code):

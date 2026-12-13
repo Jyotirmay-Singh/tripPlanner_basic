@@ -36,7 +36,7 @@ async def historical_review(trip_id: str, user=Depends(get_current_user)):
             raise HTTPException(404, "Group not found")
         from services.coverage_allocations import _current_access
         if not _current_access(trip, actor) or role_of(trip, actor or {}) not in {"owner", "admin", "super_admin"}:
-            raise HTTPException(403, "Admin review required")
+            raise HTTPException(403, "You don’t have permission to open financial review.")
         report = await load_review_report(trip_id, db, trip=trip, session=session,
             prerequisites=await financial_corrections.index_prerequisites(db))
         report["runs"] = await db.reconciliation_runs.find({"trip_id": trip_id},

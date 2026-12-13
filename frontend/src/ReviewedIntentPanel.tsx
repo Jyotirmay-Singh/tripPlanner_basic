@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AppState, View } from 'react-native';
 import { api, getToken } from './api';
-import { completeCoverage, requireFinancialConnection, type ReviewedIntent } from './financialReview';
+import { completeCoverage, financialActionLabel, financialActorLabel, financialReviewReasonLabel, isGroupReviewer,
+  requireFinancialConnection, type ReviewedIntent } from './financialReview';
 import { walletPeople, settlementMoney, settlementError, validCoverage, type SettlementTrip } from './expenseSettlement';
 import { hasUnresolvedSubmission, reviewedMutation, retryReviewedMutation } from './reviewedSettlement';
 import { canRecordPayment } from './permissions';
@@ -150,17 +151,26 @@ export default function ReviewedIntentPanel({ trip, row, accountId, sessionMode,
   });
   const reviewRequired = !!review && ['report_not_received', 'admin_override', 'resolve_not_sent', 'decline_allocation'].includes(review.action);
   const handoffReport = history?.reports?.find(report => report.settlement_leg_id === review?.legId);
+  const reportingActor = (report: NonNullable<ReviewedIntent['reports']>[number]) => {
+    const action = history?.action_history?.find(entry => entry.actor_user_id === report.reported_by);
+    return financialActorLabel(
+      report.reporting_actor_snapshot?.name ?? action?.actor_name_snapshot,
+      report.reporting_actor_snapshot?.role ?? action?.actor_role,
+    ) ?? (report.reported_by === accountId ? 'You' : 'Name not recorded');
+  };
   return <View style={{ gap: SPACING.sm }} testID={`settlement-intent-${row.id}`}>
     <T variant="h4">{row.mode === 'offset' ? 'Offset proposed' : `${row.method.toUpperCase()} payment`}</T>
     <T>{row.allocation_status === 'applied' ? 'Coverage applied' : row.status === 'needs_review' ? 'Needs review'
       : row.mode === 'offset' ? 'A proposal until approved' : 'Receipt and share approvals are separate'}</T>
     {row.mode === 'offset' && <T>No money transferred. This proposal does not reserve shares. Direct payment remains available until an offset is approved.</T>}
     {!!notice && <T accessibilityLiveRegion="polite">{notice}</T>}
-    {row.review_reasons?.length ? <T>Review needed: {row.review_reasons.join(', ')}. Check this existing work before any further payment.</T> : null}
+    {row.review_reasons?.length ? (
+      <T>{row.review_reasons.map(financialReviewReasonLabel).join('. ')}. Check this review before making another payment.</T>
+    ) : null}
     {row.cash_legs.map(leg => <View key={leg.id} style={{ gap: SPACING.sm }}>
       <T>{personName(leg.actual_payer_person_id)} pays {personName(leg.actual_receiver_person_id)} {settlementMoney(leg.amount, trip.currency)}{leg.dependency ? ' · Dependent payment' : ''}</T>
       <T>{leg.receipt_status === 'approved' ? row.allocation_status === 'applied'
-        ? row.approvals.some(action => action.leg_id === leg.id && action.action === 'confirmed' && ['owner', 'admin', 'super_admin'].includes(action.actor_role ?? '')) ? 'Admin approved' : 'Receiver confirmed'
+        ? row.approvals.some(action => action.leg_id === leg.id && action.action === 'confirmed' && isGroupReviewer(action.actor_role)) ? 'Confirmed after review' : 'Receiver confirmed'
         : 'Money received; expense coverage is waiting for the remaining approvals.'
         : leg.receipt_status === 'initiated' ? 'Payment started; receipt not confirmed.'
         : leg.receipt_status === 'awaiting_review' ? 'Awaiting approval; the receiver must confirm receipt.'
@@ -177,7 +187,7 @@ export default function ReviewedIntentPanel({ trip, row, accountId, sessionMode,
         </>}
         <T>Check the payment app or bank before sending again. An expired or interrupted handoff does not prove that money was not sent.</T>
         <Button label="Payment sent" disabled={blocked} onPress={() => openReview({ action: 'report_paid', legId: leg.id, label: 'Submit Payment sent for review' })} testID={`settlement-report-${leg.id}`} />
-        {!mine.includes(leg.actual_payer_person_id) && <T>You are reporting on behalf of the paying person. A separate receiver or admin approval is still required.</T>}
+        {!mine.includes(leg.actual_payer_person_id) && <T>You are reporting on behalf of the paying person. The payment still needs separate confirmation.</T>}
         {mine.includes(leg.actual_payer_person_id) && <Button label="I did not pay" variant="ghost" disabled={blocked || (row.status === 'canceled' && !!row.unsent_resolved)} onPress={() => openReview({ action: 'cancel', legId: leg.id, label: 'Confirm I did not pay and cancel this start' })} testID={`settlement-cancel-${leg.id}`} />}
         <Button label="Not sure / check payment app" variant="secondary" disabled={blocked} onPress={() => setNotice('Check your payment app or bank history and ask the receiver. Keep this payment open while uncertain; do not pay again.')} testID={`settlement-unsure-${leg.id}`} />
         <Button label="App did not open / continue manually" variant="ghost" disabled={blocked} onPress={() => setNotice('You can continue manually with the reviewed details. Check for an existing transfer first, then report the outcome here.')} />
@@ -192,15 +202,15 @@ export default function ReviewedIntentPanel({ trip, row, accountId, sessionMode,
     </View>)}
     {!terminal && <T>{row.approvals.filter(action => action.scope === 'consent' && action.action === 'approved').length} person approvals recorded; {row.plan.required_person_ids.length} required.</T>}
     {isAdmin && !terminal && row.plan.required_person_ids.some(id => !people.find(person => person.id === id)?.userId)
-      && <T>Some required approvers have no current linked account. Obtain their agreement and record a reason if using authorized admin approval.</T>}
+      && <T>Some required approvers have no current linked account. Obtain their agreement and record a reason if approving on their behalf.</T>}
     {live && !terminal && !retry && row.plan.required_person_ids.filter(id => mine.includes(id)
       && !row.approvals.some(action => action.person_id === id && action.action === 'approved')).map(id =>
       <View key={id} style={{ gap: SPACING.sm }}><Button label="Review your share approval" variant="secondary" disabled={blocked || row.status === 'needs_review'}
         onPress={() => openReview({ action: 'consent', personId: id, label: 'Approve these exact share allocations' })} testID={`settlement-consent-${id}`} />
         {row.mode === 'offset' && <Button label="Decline this offset" variant="ghost" disabled={blocked || row.status === 'needs_review'}
           onPress={() => openReview({ action: 'decline_allocation', personId: id, label: 'Decline these offset allocations' })} testID={`settlement-decline-${id}`} />}</View>)}
-    {live && isAdmin && !terminal && !retry && row.mode !== 'direct' && <Button label="Review admin allocation approval" variant="secondary" disabled={blocked || row.status === 'needs_review'}
-      onPress={() => openReview({ action: 'admin_override', label: 'Approve these allocations as admin' })} testID={`settlement-admin-${row.id}`} />}
+    {live && isAdmin && !terminal && !retry && row.mode !== 'direct' && <Button label="Review allocation approval" variant="secondary" disabled={blocked || row.status === 'needs_review'}
+      onPress={() => openReview({ action: 'admin_override', label: 'Approve these allocations' })} testID={`settlement-admin-${row.id}`} />}
     {live && row.mode === 'offset' && history?.can_withdraw && <Button label="Withdraw offset proposal" variant="ghost" disabled={blocked}
       onPress={() => openReview({ action: 'withdraw', label: 'Withdraw this unapplied offset proposal' })} testID={`settlement-withdraw-${row.id}`} />}
     {review && <View style={{ gap: SPACING.sm }}>
@@ -213,7 +223,7 @@ export default function ReviewedIntentPanel({ trip, row, accountId, sessionMode,
         <T>Paste the copied ID, verify the recipient, enter the displayed INR amount, and authorize inside your payment app. Copying, launching, or returning never confirms receipt.</T>
       </>}
       {review.action !== 'start' && handoffReport && <>
-        <T>Reported at: {handoffReport.awaiting_confirmation_at ?? 'Not yet reported'} · Reporting actor: {handoffReport.reporting_actor_snapshot?.name ?? history?.action_history?.find(action => action.actor_user_id === handoffReport.reported_by)?.actor_name_snapshot ?? (handoffReport.reported_by === accountId ? 'You' : 'Name not recorded')}</T>
+        <T>Reported at: {handoffReport.awaiting_confirmation_at ?? 'Not yet reported'} · Reported by: {reportingActor(handoffReport)}</T>
         <T>Transaction reference: {handoffReport.transaction_reference || 'Not provided'} · Payment note: {handoffReport.note || 'Not provided'}. This is user-entered evidence; check actual receipt before approval.</T>
       </>}
       {row.plan.allocation_lines?.map((line, i) => <T key={i}>{shareLabels?.[line.share_id ?? ''] ?? 'Historical share (refresh for details)'}: {settlementMoney(line.amount, trip.currency)} · {line.kind === 'approved_offset' ? 'Proposed offset' : 'Reviewed allocation'}</T>)}
@@ -236,10 +246,10 @@ export default function ReviewedIntentPanel({ trip, row, accountId, sessionMode,
       const detail = await api<ReviewedIntent>(`/trips/${trip.id}/settlement-intents/${row.id}`, { authToken: token, signal });
       if (valid()) setHistory(detail);
     })} testID={`settlement-history-${row.id}`} />}
-    {history?.action_history?.map((action, i) => <T variant="caption" key={i}>{action.actor_name_snapshot ?? 'Recorded actor'} · {action.actor_role ?? 'Authority not recorded'} · {action.operation ?? 'Recorded action'} · {action.created_at ?? ''}{action.request?.reason ? ` · ${action.request.reason}` : ''}</T>)}
+    {history?.action_history?.map((action, i) => <T variant="caption" key={i}>{financialActorLabel(action.actor_name_snapshot, action.actor_role) ?? 'Recorded actor'} · {financialActionLabel(action.operation)} · {action.created_at ?? ''}{action.request?.reason ? ` · ${action.request.reason}` : ''}</T>)}
     {history?.reports?.map((report, i) => <View key={report.id ?? i} style={{ gap: SPACING.xs }}>
       <T variant="caption">Reported payment: {report.payer_snapshot?.name ?? 'Payer not recorded'} → {report.recipient_snapshot?.name ?? 'Recipient not recorded'} · {report.awaiting_confirmation_at ?? 'Not yet reported'}</T>
-      <T variant="caption">Reporting actor: {report.reporting_actor_snapshot?.name ?? history.action_history?.find(action => action.actor_user_id === report.reported_by)?.actor_name_snapshot ?? (report.reported_by === accountId ? 'You' : 'Name not recorded')}. Covered people are listed in the reviewed allocation.</T>
+      <T variant="caption">Reported by: {reportingActor(report)}. Covered people are listed in the reviewed allocation.</T>
       <T variant="caption">Transaction reference: {report.transaction_reference || 'Not provided'} · Note: {report.note || 'Not provided'}. User-entered evidence is not bank verification.</T>
     </View>)}
     {isAdmin && <Button label="Open financial review" variant="ghost" onPress={onAdminReview} testID={`settlement-review-${row.id}`} />}

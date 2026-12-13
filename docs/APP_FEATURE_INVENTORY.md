@@ -1,5 +1,15 @@
 # App Feature Inventory
 
+## Group deletion, role visibility, and notifications
+
+- Blocked group deletion and reviewed archiving explain which financial work must be resolved.
+  Group manager badges appear in member-management views. Shared messages use neutral service
+  and review attribution. The client also uses neutral text for older server errors and legacy
+  service chat labels. Existing permission checks and audit records support authorized operations.
+- Shared in-app notifications offer **Show more** and **Show less** when their three-line preview
+  overflows. Long notifications stay visible for reading and can be dismissed at any time.
+  This describes the current source.
+
 ## Community access update
 
 The default API policy lets signed-in users use groups without age declaration, guardian approval,

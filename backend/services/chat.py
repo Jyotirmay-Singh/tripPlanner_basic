@@ -8,8 +8,11 @@ removal cannot make old history ambiguous.
 
 from typing import Optional
 
-from utils.display_names import family_member_display_names, member_display_names
+from utils.display_names import SERVICE_DISPLAY_NAME, family_member_display_names, member_display_names
 from utils.members import padded_family_member_ids
+
+LEGACY_SERVICE_ACTIVITY_NAME = "Application Admin"
+SERVICE_SENDER_PREFIX = "application-admin:"
 
 
 def resolve_chat_sender(trip: dict, user_id: str) -> Optional[dict]:
@@ -45,6 +48,8 @@ def resolve_chat_sender(trip: dict, user_id: str) -> Optional[dict]:
 def public_chat_message(document: dict) -> dict:
     """Return the stable API/socket shape without Mongo's private id or deleted text."""
     message = {key: value for key, value in document.items() if key != "_id"}
+    if (message.get("sender_person_id") or "").startswith(SERVICE_SENDER_PREFIX):
+        message["sender_name"] = SERVICE_DISPLAY_NAME
     if message.get("deleted_at"):
         message["text"] = None
     else:

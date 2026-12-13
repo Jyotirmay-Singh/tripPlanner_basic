@@ -23,7 +23,9 @@ from config import (
     logger,
 )
 from database import db
+from services.chat import LEGACY_SERVICE_ACTIVITY_NAME
 from utils.common import now_utc
+from utils.display_names import SERVICE_DISPLAY_NAME
 
 
 EXPO_SEND_URL = "https://exp.host/--/api/v2/push/send"
@@ -256,10 +258,14 @@ def build_expo_message(event: dict, delivery: dict) -> dict:
     event_type = event.get("event_type")
     if event_type == "chat.message.created":
         sender_name = notification_label(event.get("sender_name"), ACTOR_NAME_MAX_LENGTH)
+        if sender_name == LEGACY_SERVICE_ACTIVITY_NAME:
+            sender_name = SERVICE_DISPLAY_NAME
         if sender_name:
             title = f"Message from {sender_name}"
     elif event_type == "expense.created":
         actor_name = notification_label(event.get("actor_name"), ACTOR_NAME_MAX_LENGTH)
+        if actor_name == LEGACY_SERVICE_ACTIVITY_NAME:
+            actor_name = SERVICE_DISPLAY_NAME
         expense_heading = notification_label(
             event.get("expense_heading"), EXPENSE_HEADING_MAX_LENGTH,
         )

@@ -110,7 +110,7 @@ function Inner() {
         <Stack.Screen name="privacy" options={{ title: 'Privacy policy', headerRight: undefined }} />
         <Stack.Screen name="terms" options={{ title: 'Terms', headerRight: undefined }} />
         <Stack.Screen name="community-settings" options={{ title: 'Community safety', headerRight: undefined }} />
-        <Stack.Screen name="moderation" options={{ title: 'Moderation', headerRight: undefined }} />
+        <Stack.Screen name="moderation" options={{ title: user?.is_super_admin === true ? 'Moderation' : 'Page unavailable', headerRight: undefined }} />
         {/* Phase 9: email-link landing pages (work signed-out) + the one-time OAuth setup step. */}
         <Stack.Screen name="verify-email" options={{ headerShown: false }} />
         <Stack.Screen name="reset-password" options={{ headerShown: false }} />

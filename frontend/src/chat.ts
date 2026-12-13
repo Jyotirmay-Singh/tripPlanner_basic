@@ -180,10 +180,15 @@ export function resolveOptimisticSender(
   return null;
 }
 
-export function senderLabel(message: Pick<ChatMessage, 'sender_name' | 'sender_family_name'>): string {
+export function chatSenderName(message: Pick<ChatMessage, 'sender_name' | 'sender_person_id'>): string {
+  return message.sender_person_id?.startsWith('application-admin:') ? 'Splitora' : message.sender_name;
+}
+
+export function senderLabel(message: Pick<ChatMessage, 'sender_name' | 'sender_person_id' | 'sender_family_name'>): string {
+  const name = chatSenderName(message);
   return message.sender_family_name
-    ? `${message.sender_name} · ${message.sender_family_name}`
-    : message.sender_name;
+    ? `${name} · ${message.sender_family_name}`
+    : name;
 }
 
 export function unreadBadge(count: number): string | undefined {

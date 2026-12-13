@@ -190,5 +190,20 @@ it('shows reconciliation guidance without a settle-up action for a fractional re
   expect(renderer.root.findAllByProps({ testID: 'membership-family-position' })).toHaveLength(0);
   expect(renderer.root.findAllByProps({ testID: 'membership-settle_up' })).toHaveLength(0);
   expect(renderer.root.findAllByType('T' as any).some((row: any) =>
-    row.props.children === 'Ask a group admin to review the balance.')).toBe(true);
+    row.props.children === 'Ask the group owner to review the balance.')).toBe(true);
+});
+
+it('shows neutral guidance for a legacy member-link blocker', async () => {
+  const renderer = await mount(impact({
+    settled: false, leave_eligible: false,
+    blockers: [{
+      code: 'eligibility_changed',
+      message: 'Ask a group admin to repair the roster.',
+      resolution: 'review_membership', actions: ['leave'],
+    }],
+  }));
+  const copy = JSON.stringify(renderer.toJSON());
+  expect(copy).toContain('Ask the group owner to check your member link.');
+  expect(copy).not.toContain('group admin');
+  act(() => renderer.unmount());
 });

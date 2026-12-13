@@ -94,8 +94,8 @@ function attemptExplanation(attempt: PaymentAttempt): string {
       return `The payer reported payment. ${attempt.selected_recipient_name_snapshot} must confirm receipt before the balance changes.`;
     case 'needs_review':
       return attempt.reason === 'no_current_payable'
-        ? 'No current payable remained, so nothing was posted. A recipient or admin can retry or close this review.'
-        : 'The payment was reported as not received. A recipient or admin can retry confirmation or close the review.';
+        ? 'No current payable remained, so nothing was posted. The review is still open and can be retried or closed.'
+        : 'The payment was reported as not received. The review is still open for confirmation or closure.';
     case 'settled_recipient_confirmed':
       return 'Receipt was confirmed and one linked payment was added to the ledger.';
     case 'canceled':

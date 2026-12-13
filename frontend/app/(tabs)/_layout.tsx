@@ -71,7 +71,7 @@ export default function TabsLayout() {
         name="admin"
         options={{
           href: user?.is_super_admin === true ? undefined : null,
-          title: 'Admin',
+          title: user?.is_super_admin === true ? 'Admin' : 'Page unavailable',
           tabBarIcon: (p) => <TabIcon name="shield-check" {...p} />,
         }}
       />

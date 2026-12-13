@@ -3,6 +3,7 @@ from typing import Optional
 from fastapi import Depends, HTTPException, Header
 
 from database import db
+from utils.display_names import account_display_name
 from utils.permissions import role_of, can_record_payment, can_modify_expense, is_super_admin, viewer_id
 from utils.security import decode_token, validate_session
 
@@ -19,12 +20,14 @@ async def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
         raise HTTPException(401, "User not found")
     validate_session(payload, user)
     user["is_super_admin"] = is_super_admin(user)
+    if "name" in user:
+        user["name"] = account_display_name(user)
     return user
 
 
 async def require_super_admin(user=Depends(get_current_user)) -> dict:
     if not is_super_admin(user):
-        raise HTTPException(403, "Application admin privileges required")
+        raise HTTPException(403, "You don’t have permission to access this area.")
     return user
 
 
@@ -52,14 +55,16 @@ def is_trip_admin(trip: dict, viewer) -> bool:
 async def _trip_admin_or_403(trip_id: str, viewer) -> dict:
     trip = await _trip_or_404(trip_id, viewer)
     if not is_trip_admin(trip, viewer):
-        raise HTTPException(403, "Admin privileges required")
+        raise HTTPException(403, "You don’t have permission to make this change.")
     return trip
 
 
-async def _trip_owner_or_403(trip_id: str, viewer) -> dict:
+async def _trip_owner_or_403(
+    trip_id: str, viewer, *, denial_message: str = "You don’t have permission to perform this action."
+) -> dict:
     trip = await _trip_or_404(trip_id, viewer)
     if role_of(trip, viewer) not in ("super_admin", "owner"):
-        raise HTTPException(403, "Only the group owner or application admin can perform this action")
+        raise HTTPException(403, denial_message)
     return trip
 
 
@@ -74,7 +79,7 @@ async def _expense_modify_or_403(trip_id: str, expense_id: str, viewer) -> tuple
     trip = await _trip_or_404(trip_id, viewer)
     expense = await _expense_or_404(trip_id, expense_id)
     if not can_modify_expense(trip, expense, viewer):
-        raise HTTPException(403, "Only the expense creator, their family members, or a group admin can modify this expense")
+        raise HTTPException(403, "You don’t have permission to change this transaction.")
     return trip, expense
 
 
@@ -92,7 +97,7 @@ async def _settlement_mark_paid_or_403(trip_id: str, settlement_id: str, viewer)
     if not settlement:
         raise HTTPException(404, "Settlement not found")
     if not can_mark_settlement_paid(trip, settlement, viewer):
-        raise HTTPException(403, "Only the lender or a group admin can mark this settlement paid")
+        raise HTTPException(403, "You don’t have permission to mark this settlement as paid.")
     return trip, settlement
 
 
@@ -104,5 +109,5 @@ async def _payment_or_403(trip_id: str, payment_id: str, viewer) -> tuple[dict, 
     if not payment:
         raise HTTPException(404, "Payment not found")
     if not can_record_payment(trip, payment.get("to_member_id"), viewer):
-        raise HTTPException(403, "Only the receiver or a group admin can modify this payment")
+        raise HTTPException(403, "You don’t have permission to change this payment.")
     return trip, payment

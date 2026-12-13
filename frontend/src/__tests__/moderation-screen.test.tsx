@@ -73,6 +73,6 @@ it('denies a non-administrator without requesting the moderation queue', async (
   let view: any;
   await act(async () => { view = TestRenderer.create(<Moderation />); });
   expect(mockApi).not.toHaveBeenCalled();
-  expect(JSON.stringify(view.toJSON())).toContain('Application administrator access is required.');
+  expect(JSON.stringify(view.toJSON())).toContain('You don’t have access to this page.');
   act(() => view.unmount());
 });

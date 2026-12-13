@@ -403,7 +403,7 @@ async def evaluate_trip(trip: dict, user_id: str, *, session=None) -> dict:
     if len(identities) != 1 or not identities[0].get("valid"):
         public["blockers"].append(_blocker(
             "eligibility_changed",
-            "Your account is not linked to exactly one person in this group. Ask a group admin to repair the roster.",
+            "Your account is not linked to exactly one person in this group. Ask the group owner to check the member list.",
             "review_membership",
             ("leave", "dissolve_family"),
         ))
@@ -475,7 +475,7 @@ async def evaluate_trip(trip: dict, user_id: str, *, session=None) -> dict:
             public["blockers"].append(_blocker(
                 "ledger_reconciliation_required",
                 "This group has an unsettled ledger position with no payable whole-unit transfer. "
-                "Ask a group admin to reconcile the ledger before leaving.",
+                "Ask the group owner to review the balances before you leave.",
                 "none",
                 ("leave", "dissolve_family"),
             ))
@@ -572,7 +572,7 @@ async def account_deletion_impact(user: dict) -> dict:
     if is_super_admin(user):
         account_blockers.append(_blocker(
             "super_admin_account_protected",
-            "The fixed application super-admin account cannot be deleted.",
+            "This account is protected from deletion.",
             "none",
             ("delete_account",),
         ))
@@ -1170,7 +1170,7 @@ async def delete_account(user: dict, *, confirmation: str, acknowledge_unsettled
             status_code=403,
             detail=_detail(
                 "super_admin_account_protected",
-                "The fixed application super-admin account cannot be deleted.",
+                "This account is protected from deletion.",
                 retryable=False,
             ),
         )
@@ -1193,7 +1193,7 @@ async def delete_account(user: dict, *, confirmation: str, acknowledge_unsettled
                 status_code=403,
                 detail=_detail(
                     "super_admin_account_protected",
-                    "The fixed application super-admin account cannot be deleted.",
+                    "This account is protected from deletion.",
                     retryable=False,
                 ),
             )

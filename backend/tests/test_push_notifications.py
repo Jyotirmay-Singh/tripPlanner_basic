@@ -328,6 +328,16 @@ def test_expense_payload_has_rich_copy_and_unchanged_routing_data():
             "Message from Ravi",
         ),
         (
+            "chat.message.created",
+            {"sender_name": "Application Admin"},
+            "Message from Splitora",
+        ),
+        (
+            "expense.created",
+            {"actor_name": "Application Admin", "expense_heading": "Beach dinner"},
+            "Splitora added “Beach dinner”",
+        ),
+        (
             "payment.recorded",
             {
                 "payer_name": " Ravi ",

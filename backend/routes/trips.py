@@ -34,7 +34,7 @@ from services.admin_audit import record_admin_action
 from services.receipts import delete_receipts_for_trip
 from services.ledger_snapshot import load_ledger
 from services.ledger_transactions import run_optional_transaction
-from services.trip_deletion import require_trip_deletion_allowed
+from services.trip_deletion import TRIP_DELETION_FORBIDDEN, require_trip_deletion_allowed
 from services.money_audit import record_money_normalizations
 from services.trip_activity import (
     activity_timestamp,
@@ -195,7 +195,7 @@ async def update_trip(trip_id: str, body: TripUpdate, user=Depends(get_current_u
     trip = await _trip_admin_or_403(trip_id, user)
     supplied = body.model_dump(exclude_unset=True)
     if "simplify_debts" in supplied and not can_change_debt_simplification(trip, user):
-        raise HTTPException(403, "Only the group owner or application admin can change debt simplification")
+        raise HTTPException(403, "You don’t have permission to change debt simplification.")
     mode_changed = "simplify_debts" in supplied \
         and supplied["simplify_debts"] != trip.get("simplify_debts", True)
     # Explicit null clears an optional date; other null fields retain the legacy "no change"
@@ -266,7 +266,7 @@ async def delete_trip(trip_id: str, user=Depends(get_current_user), body: Correc
     if body:
         return await financial_corrections.create(trip_id, body, user,
             binding={"target_id": trip_id, "operations": {"archive_trip"}})
-    await _trip_owner_or_403(trip_id, user)
+    await _trip_owner_or_403(trip_id, user, denial_message=TRIP_DELETION_FORBIDDEN)
 
     async def delete_ledger(session):
         options = {"session": session} if session is not None else {}
@@ -444,7 +444,7 @@ async def _resolve_clean_stub_for_join_new(trip, own_stubs, user_email, body):
         if await family_member_has_financial_history(trip["id"], family, sub["member_id"]):
             raise HTTPException(
                 409,
-                "This family member has financial history. Ask an admin to correct the saved Gmail.",
+                "This family member has financial history. Ask the group owner to update the saved Gmail address.",
             )
         idx = sub["member_index"]
         result = await db.trips.update_one(
@@ -464,7 +464,7 @@ async def _resolve_clean_stub_for_join_new(trip, own_stubs, user_email, body):
         # Legacy duplicate-email data: surface + warn, never auto-destroy.
         logger.warning("join_new: %d duplicate-email stubs for %s in trip %s; not auto-removing",
                        len(own_stubs), user_email, trip["id"])
-        raise HTTPException(409, "Multiple profiles match your Gmail. Ask an admin to correct them.")
+        raise HTTPException(409, "Multiple profiles match your Gmail. Ask the group owner to check the member list.")
     stub = own_stubs[0]
     if await member_has_financial_history(trip["id"], stub["id"]):
         raise HTTPException(409, "This profile has expense history — claim it instead of joining as new")
@@ -602,7 +602,7 @@ async def _apply_mode(trip, members, user, user_email, body):
         if not user_email or slot_email != user_email:
             raise HTTPException(409, detail={
                 "code": "approval_required",
-                "message": "An owner or admin must approve joining as this family member",
+                "message": "Your request to join as this family member is waiting for review.",
             })
         names = target.get("family_members") or []
         reservation = await reserve_linked_mobile(
@@ -918,7 +918,7 @@ async def remove_admin(trip_id: str, user_id: str, user=Depends(get_current_user
     trip = await _trip_owner_or_403(trip_id, user)
     reject_legacy_write(trip, code="settlement_correction_required")
     if user_id == trip["owner_id"]:
-        raise HTTPException(400, "Cannot remove the root admin")
+        raise HTTPException(400, "The group owner’s access is required while they own the group.")
     result = await db.trips.update_one({"id": trip_id}, {"$pull": {"admin_ids": user_id}, "$inc": {"version": 1}})
     trip = await db.trips.find_one({"id": trip_id}, {"_id": 0})
     if _write_changed(result):

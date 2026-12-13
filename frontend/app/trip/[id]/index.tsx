@@ -392,9 +392,8 @@ export default function TripDetail() {
     [expenseSettlement.data]);
 
   const isApplicationAdmin = user?.is_super_admin === true;
-  const optimisticSender = isApplicationAdmin
-    ? { name: 'Application Admin' }
-    : resolveOptimisticSender(trip?.members, user?.id);
+  const optimisticSender = resolveOptimisticSender(trip?.members, user?.id)
+    ?? (isApplicationAdmin ? { name: 'Splitora' } : null);
   const chat = useTripChat({
     tripId: id || '',
     userId: user?.id,
@@ -497,7 +496,7 @@ export default function TripDetail() {
   const memberRole = (m: Member): 'owner' | 'admin' | null => {
     if (!m.user_id) return null;
     const r = roleOf(trip, m.user_id);
-    return r === 'owner' || r === 'admin' ? r : null;
+    return r === 'owner' || (r === 'admin' && meCanManageMembers) ? r : null;
   };
 
   const tripTabs = TABS.map((item) => (
@@ -530,10 +529,10 @@ export default function TripDetail() {
               <Icon name="shield-check" size={20} color={colors.primary} />
             </View>
             <View style={styles.privilegedCopy}>
-              <T variant="h4">Privileged admin mode</T>
+              <T variant="h4">Group support access</T>
               <T variant="caption" muted>
                 {applicationAdminIsMember
-                  ? 'Application-wide controls are active. Privileged changes are recorded in the admin activity log.'
+                  ? 'Application-wide controls are active. Changes made with them are recorded in the activity log.'
                   : 'You are maintaining this group without joining its roster. Its expenses and balances do not affect your account.'}
               </T>
             </View>
@@ -1090,7 +1089,7 @@ export default function TripDetail() {
               ) : (
                 <T testID="members-readonly-note" variant="caption" muted style={{ paddingHorizontal: SPACING.xs }}>
                   {offlineView ? 'Member changes require a connection.'
-                    : 'Only group admins can add or change members.'}
+                    : 'You don’t have permission to change group members.'}
                 </T>
               )}
               {trip.members.map((m) => {
@@ -1139,6 +1138,7 @@ export default function TripDetail() {
                           // whether it's you; a linked-but-plain member shows "Linked".
                           const uid = subUserIds[i];
                           const subRole = uid ? roleOf(trip, uid) : null;
+                          const showAdmin = subRole === 'admin' && meCanManageMembers;
                           const phoneTestID = `member-mobile-${subIds[i] || `${m.id}-${i}`}`;
                           return (
                             <View
@@ -1155,10 +1155,10 @@ export default function TripDetail() {
                               <View style={styles.personHeading}>
                                 <T numberOfLines={1} style={styles.personName}>{nm}</T>
                                 {subRole === 'owner' ? <Badge label="Owner" color={colors.primary} /> : null}
-                                {subRole === 'admin' ? <Badge label="Admin" color={colors.success} /> : null}
+                                {showAdmin ? <Badge label="Admin" color={colors.success} /> : null}
                                 {uid && uid === user?.id ? (
                                   <Badge label="You" color={colors.textMuted} />
-                                ) : uid && subRole !== 'owner' && subRole !== 'admin' ? (
+                                ) : uid && subRole !== 'owner' && !showAdmin ? (
                                   <Badge label="Linked" color={colors.success} />
                                 ) : null}
                               </View>

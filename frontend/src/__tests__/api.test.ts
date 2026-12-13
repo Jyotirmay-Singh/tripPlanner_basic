@@ -107,6 +107,30 @@ it('keeps error codes for recovery while presenting readable server messages', a
   });
 });
 
+it.each([
+  [409, 'This group must be fully settled before its owner can delete it. Only an application admin can delete an unsettled group.',
+    'Settle outstanding balances and resolve any pending payments or financial reviews before deleting this group.'],
+  [403, { code: 'historical_identity_admin_review_required', message: 'Ask an administrator to review this payment.' },
+    'You don’t have permission to perform this action.'],
+  [422, [{ msg: "Input should be 'consent' or 'admin_override'" }],
+    'This action could not be completed. Please try again.'],
+])('uses neutral display text for a role-related API error (%s)', async (status, detail, message) => {
+  process.env.EXPO_PUBLIC_BACKEND_URL = 'https://api.example.test';
+  jest.resetModules();
+  const { api } = require('../api');
+  jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+    ok: false,
+    status,
+    text: () => Promise.resolve(JSON.stringify({ detail })),
+  } as Response);
+
+  await expect(api('/trips/t1')).rejects.toMatchObject({
+    status,
+    message,
+    data: { detail },
+  });
+});
+
 it('binds a sync request to its account token and exposes Retry-After without global logout', async () => {
   process.env.EXPO_PUBLIC_BACKEND_URL = 'https://api.example.test';
   jest.resetModules();

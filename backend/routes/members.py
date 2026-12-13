@@ -285,8 +285,7 @@ async def delete_member(trip_id: str, member_id: str, user=Depends(get_current_u
     gated by balances and never changes those balances. Past expense records are kept; the
     family's weight is pinned onto its past PER_CAPITA expenses so every other balance stays
     byte-identical (see ``freeze_and_remove_member``). An app-user member is also evicted from trip
-    access + admin rights (P2), and the gate is re-checked at write time to close the TOCTOU window
-    (P5).
+    access and group management rights (P2). The gate is re-checked at write time (P5).
     """
     trip = await _trip_admin_or_403(trip_id, user)
     reject_legacy_write(trip, code="settlement_correction_required")

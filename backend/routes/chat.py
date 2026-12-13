@@ -8,11 +8,12 @@ from starlette.websockets import WebSocketDisconnect
 from config import logger
 from database import db
 from models.chat import ChatMessageCreate, ChatMessagePatch, ChatReadIn
-from services.chat import public_chat_message, resolve_chat_sender
+from services.chat import SERVICE_SENDER_PREFIX, public_chat_message, resolve_chat_sender
 from services.chat_realtime import chat_connections
 from services.push_notifications import enqueue_notification_event
 from services.admin_audit import record_admin_action
 from utils.common import gen_id, now_utc
+from utils.display_names import SERVICE_DISPLAY_NAME
 from utils.deps import get_current_user, _trip_or_404, _trip_owner_or_403
 from utils.permissions import is_super_admin
 from utils.security import decode_token, validate_session
@@ -104,8 +105,8 @@ async def create_chat_message(
     sender = resolve_chat_sender(trip, user["id"])
     if not sender and is_super_admin(user):
         sender = {
-            "sender_person_id": f"application-admin:{user['id']}",
-            "sender_name": "Application Admin",
+            "sender_person_id": f"{SERVICE_SENDER_PREFIX}{user['id']}",
+            "sender_name": SERVICE_DISPLAY_NAME,
             "sender_family_id": None,
             "sender_family_name": None,
         }

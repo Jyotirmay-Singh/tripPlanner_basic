@@ -175,8 +175,8 @@ function attemptStatusMessage(attempt: PaymentAttempt): string {
       return `Waiting for ${attempt.selected_recipient_name_snapshot} to confirm receipt.`;
     case 'needs_review':
       return attempt.reason === 'no_current_payable'
-        ? 'The current payable is zero, so no ledger payment was posted. A recipient or admin can retry or close the review.'
-        : 'The recipient reported that the payment was not received. A recipient or admin can retry or close the review.';
+        ? 'The current payable is zero, so no ledger payment was posted. The review is still open and can be retried or closed.'
+        : 'The recipient reported that the payment was not received. The review is still open and can be retried or closed.';
     case 'settled_recipient_confirmed':
       return 'The recipient confirmed receipt and the payment was added to the group ledger.';
     case 'canceled':

@@ -42,10 +42,10 @@ export default function ReportContentSheet({ tripId, target, onClose }: {
   return <Sheet visible onClose={onClose} title="Report to Splitora" closeLabel="Close report" testID="report-content-sheet">
     <ScrollView style={{ maxHeight: height * 0.72 }} contentContainerStyle={{ gap: 8, paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
     {submitted ? <>
-      <T accessibilityLiveRegion="polite">Your report was submitted to the application moderator. You can also contact teamsplitora@gmail.com.</T>
+      <T accessibilityLiveRegion="polite">Your report was sent to Splitora for review. For follow-up, contact teamsplitora@gmail.com.</T>
       <Button label="Done" onPress={onClose} />
     </> : <>
-      <T>Choose a reason. The reported content and your explanation are shared with the application moderator.</T>
+      <T>Choose a reason. Splitora will review the reported content and any details you share.</T>
       {REASONS.map((choice) => <Button key={choice.value} label={choice.label}
         variant={reason === choice.value ? 'primary' : 'secondary'} disabled={busy || attempted.current}
         onPress={() => setReason(choice.value)} />)}

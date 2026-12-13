@@ -177,8 +177,8 @@ export default function ReviewedSettlementFlow({ trip, accountId, sessionMode, s
       {quote.plan.allocation_lines.some(line => !labels.has(line.share_id ?? '')) && <T>Some affected shares could not be identified. Refresh their details before submitting.</T>}
       {quote.plan.required_person_ids.length > 0 && <T>Share approvals required from: {quote.plan.required_person_ids.map(id => personName(id)).join(', ')}. Receiving-family authority cannot approve for other people.</T>}
       <T>{method === 'offset' ? 'Submitting creates a proposal. It does not settle or reserve shares.' : method === 'upi'
-        ? 'Create sending instructions, then send and report payment. Only receiver/admin confirmation can establish receipt.'
-        : 'Submit only money already paid. This report awaits explicit receiver/admin confirmation.'}</T>
+        ? 'Create sending instructions, then send and report payment. The payment stays pending until receipt is confirmed.'
+        : 'Submit only money already paid. The report stays pending until receipt is confirmed.'}</T>
       <T>{expired ? 'Quote expired. Review again.' : `Review expires ${new Date(quote.expires_at).toLocaleTimeString()}`}</T>
       <Button label={method === 'offset' ? 'Submit offset proposal' : method === 'upi' ? 'Create sending instructions' : 'Report payment'}
         loading={busy} disabled={disabled || expired || quote.plan.allocation_lines.some(line => !labels.has(line.share_id ?? ''))} testID="settlement-submit" onPress={() => void run(async (token, valid) => {

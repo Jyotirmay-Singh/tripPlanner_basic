@@ -224,7 +224,7 @@ export default function ExpenseSettlementSheet({ expense, trip, accountId, sessi
                   shares: pair.map(row => ({ share_id: row.id, amount: amounts[row.id] })), fromWallet: pair[0].debtor_wallet_id,
                   toWallet: pair[0].creditor_wallet_id, recipientPerson })} testID={`settlement-pay-${pair[0].creditor_wallet_id}`} />;
             })}
-            <T>Already paid? Choose cash or bank transfer in the payment review. Reports await receiver/admin confirmation.</T>
+            <T>Already paid? Choose cash or bank transfer in the payment review. Payment reports stay pending until receipt is confirmed.</T>
           </>}
           {unresolved && <Button label="Check or retry previous submission" disabled={!live} loading={busy} onPress={() => void submitRead(async (token, valid) => {
             await retryReviewedMutation(scope, token, valid); if (valid()) await afterAction();

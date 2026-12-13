@@ -13,9 +13,6 @@ approval, or accepting Terms. Installed public APKs get the new online behavior 
 API is live. Test builds with their own review screens need a client update to remove those screens.
 See the [community access update](docs/APP_FEATURE_INVENTORY.md#community-access-update).
 
-Application super-admins can open the moderation queue by signing in on the web and visiting
-`/moderation` on the same site.
-
 ---
 
 ## 1. Getting Started
@@ -134,7 +131,7 @@ APK retains its own capabilities until updated. Final Play acceptance remains pe
   **Privacy**, **Terms**, and **Support** are available from Profile and sign-in.
 - Saving an optional mobile number or UPI ID lets authorized group members use it for contact or
   payments. A value hidden by the previous policy stays private until you save it again.
-- Reports go to the application administrator. Contact **teamsplitora@gmail.com** for safety help or
+- Splitora reviews reports. Contact **teamsplitora@gmail.com** for safety help or
   an appeal. Do not include passwords or payment credentials in a report.
 
 ---
@@ -146,7 +143,6 @@ APK retains its own capabilities until updated. Final Play acceptance remains pe
 | 🏠 **Home** | Your two most recently active groups + your net position in INR |
 | 💼 **Groups** | All groups you've created or joined, most recently active first |
 | 📊 **Reports** | One-tap XLSX or PDF download per group |
-| 🛡 **Admin** | App administration for the application super-admin |
 
 Open **Profile** from the header avatar to manage your account, preferences, and payment details.
 
@@ -246,9 +242,11 @@ Settled groups remain tappable and can still be opened normally.
   - **Expense** (+) — add a transaction
   - **Settle Up** — show who owes whom
   - **✏️ pencil** — edit group name, dates, and budget; the official currency remains locked
-  - **🗑 trash** — delete the group (owner only; removes all expenses and chat history)
-- Group deletion shows the normalized lowercase group name. Type that lowercase value exactly;
-  surrounding spaces are ignored, but uppercase variants are not accepted.
+  - **🗑 trash** — delete a group you own
+- Before deleting a group, settle outstanding balances and resolve pending payments and financial
+  reviews. If you are asked to type the group name, capitalization and surrounding spaces are ignored.
+- A long notification stays visible for reading. Tap **Show more** to read the full message,
+  **Show less** to collapse it, or **×** to dismiss it.
 
 ---
 
@@ -321,7 +319,8 @@ across standalone individuals, family entries, and joined app users.
   be used by only one person in the group — including emails of people who have already joined.
 
 ### 4.5 Roles & admins (per person)
-- Open a member's **⋮ Manage** screen → **Group role(s)**. Only the **owner** can change roles.
+- If you manage the group’s members, you can see group role badges and open **⋮ Manage** for a
+  member. The **owner** can change roles under **Group role(s)**.
 - **Admin is held by a specific person, never a family as a whole.** For a family, the Manage screen
   lists each member; next to any member **whose own account is linked** you'll see **Make admin** /
   **Remove admin** (and **Make owner**). A member with no linked account can't be an admin until they
@@ -490,7 +489,7 @@ participants, amount, parties, reporting history, reference, and note. **Confirm
 the receipt. **Not received** requires a reason and keeps the claim for review; it does not authorize
 another payment. **Resolve claim as not sent** is a separate, authorized, reasoned action.
 
-Approved direct coverage says **Receiver confirmed** or **Admin approved**. A ₹40 approval on a
+Approved direct coverage says **Receiver confirmed** or **Confirmed after review**. A ₹40 approval on a
 ₹100 share leaves ₹60 outstanding and the share partially covered. Simplified payment shows cash
 separately from offsets and related expense coverage. Cash may remain credit until every required
 receipt and allocation approval completes. Applied coverage removes its duplicate direct route.
@@ -545,7 +544,6 @@ when editing an existing group.
 
 Open the group and tap the **pencil (Edit trip)**. Below **Official currency**, the group owner can
 change **Simplify group debts** and tap **Save**. The setting starts **on** for new and existing trips.
-Group admins can view it; the application administrator retains their override.
 
 - **On:** combine group balances to reduce the number of repayments.
 - **Off:** repay original expense payers directly, combining repeated debts and offsetting mutual
@@ -620,8 +618,8 @@ is off. The app, XLSX, and PDF use the same transfers. Reports label optimized s
   payer-entered note for the involved users—**not bank verification**. The claim then waits for a
   recipient or group admin/owner to choose **Confirm received** or **Not received**. The payer cannot
   erase a reported-payment claim.
-- Any account linked to the receiving family, the group owner/admin, or the application super-admin
-  can see the full incoming attempt and confirm receipt, report non-receipt, retry, or close review.
+- Accounts linked to the receiving family and accounts with permission to review group payments
+  can see the full attempt, confirm receipt, report non-receipt, retry, or close the review.
   Unrelated members and outsiders cannot see attempt details or review it. A recipient/reviewer can
   retry a disputed confirmation or resolve the review without posting. The server requires an
   explanation to close a sent-payment review; older app versions may require an update for that
@@ -730,7 +728,7 @@ claims the profile.
 - Tap another person's message to **Report message** or **Report person**. Group members with
   chat access can see each other's messages. Previously filtered messages can appear when you reopen
   Chat after blocking is retired.
-- The receipt viewer also offers **Report receipt**. The application administrator can remove message
+- The receipt viewer also offers **Report receipt**. Splitora can remove message
   text, hide the reported receipt revision or suspend posting after review. Replaced receipts are
   identified separately so a new image is not mistaken for the reported one.
 
@@ -838,7 +836,7 @@ workbook affects the local file only and never writes to the app.
 
 - **Icons missing or "font is empty"?** Close Expo Go fully and reopen → re-scan the QR. Asset caches can corrupt; this re-downloads them.
 - **Reset emails unavailable?** Delivery depends on the connected service's email setting and provider availability. The owner authorized interim production EmailJS delivery on 4 November; its email flag was enabled at the 20 November observation. Check spam and request a fresh link if needed; links expire after 15 minutes and require explicit confirmation or password submission. Recovery links are never printed in logs. Operators retain the unresolved provider limitation and delivery history in [the email handoff](docs/EMAIL_SETUP.md).
-- **Forgot password?** Sign-in screen → *Forgot password?* → email link → choose a new password. If the link is hidden, outbound email is currently disabled; use Google sign-in or contact the administrator.
+- **Forgot password?** Sign-in screen → *Forgot password?* → email link → choose a new password. If the link is hidden, use Google sign-in or contact Splitora Support.
 - **Want to edit a past family split?** Edit the family → choose **Re-split with new members** when prompted. To preserve the old splits, choose **Keep original**.
 - **Currency conversion unavailable?** The backend rollout flag may still be off, the historical rate
   may be unavailable, or the provider may be temporarily unreachable. Retry, use an already cached
@@ -857,15 +855,6 @@ workbook affects the local file only and never writes to the app.
   then use `python -m scripts.migrate_whole_unit_money --dry-run` before any separately authorized
   apply or revert operation.
 - **Receipts** are stored in MongoDB GridFS and load on demand; legacy inline receipts remain readable.
-
----
-
-## 12. Default Admin Account
-
-For demo and testing, use the Gmail address and password configured through `ADMIN_EMAIL` and
-`ADMIN_PASSWORD`. There is no PIN credential.
-
-You can create as many additional users as needed via the registration screen.
 
 ---
 

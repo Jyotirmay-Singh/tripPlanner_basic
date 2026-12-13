@@ -1,11 +1,14 @@
 /* eslint-disable import/first, @typescript-eslint/no-require-imports */
 import React from 'react';
 import { FlatList, Platform, StyleSheet, Text, TextInput } from 'react-native';
-import TestRenderer, { act } from 'react-test-renderer';
+import TestRenderer, { act, type ReactTestRenderer } from 'react-test-renderer';
 import { useKeyboardState } from 'react-native-keyboard-controller';
 
 const mockToastShow = jest.fn();
 const mockUseKeyboardState = useKeyboardState as jest.Mock;
+
+jest.mock('../api', () => ({ api: jest.fn() }));
+jest.mock('expo-crypto', () => ({ randomUUID: () => 'report-id' }));
 
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 24, left: 0 }),
@@ -34,7 +37,8 @@ jest.mock('../ui', () => {
   const host = (name: string) => (props: any) => R.createElement(name, props, props.children);
   return {
     ActionSheet: host('ActionSheet'), Button: host('Button'), Icon: host('Icon'),
-    IconButton: host('IconButton'), useToast: () => ({ show: mockToastShow }),
+    IconButton: host('IconButton'), Sheet: host('Sheet'), Input: host('Input'),
+    useToast: () => ({ show: mockToastShow }),
   };
 });
 
@@ -202,6 +206,26 @@ it.each([
   expect(actions.map((action: { label: string }) => action.label)).toEqual(['Report message', 'Report person']);
   act(() => actions.find((action: { label: string }) => action.label === label).onPress());
   expect(renderer.root.findByType('ReportContentSheet').props.target).toEqual(target);
+  act(() => renderer.unmount());
+});
+
+it('describes a report and confirms submission without naming a privileged role', async () => {
+  const reportApi = require('../api').api as jest.Mock;
+  reportApi.mockResolvedValueOnce({});
+  const ReportContent = jest.requireActual('../ReportContentSheet').default;
+  let renderer!: ReactTestRenderer;
+  await act(async () => {
+    renderer = TestRenderer.create(<ReportContent tripId="t1"
+      target={{ target_type: 'message', target_id: 'm1' }} onClose={jest.fn()} />);
+  });
+
+  expect(JSON.stringify(renderer.toJSON())).toContain('Splitora will review the reported content');
+  const submit = renderer.root.find(node => node.type === 'Button' && node.props.testID === 'submit-content-report');
+  await act(async () => submit.props.onPress());
+  expect(reportApi).toHaveBeenCalledWith('/trips/t1/safety/reports', expect.anything());
+  const copy = JSON.stringify(renderer.toJSON());
+  expect(copy).toContain('Your report was sent to Splitora for review.');
+  expect(copy).not.toMatch(/\b(?:admin(?:istrator)?|moderator)\b/i);
   act(() => renderer.unmount());
 });
 

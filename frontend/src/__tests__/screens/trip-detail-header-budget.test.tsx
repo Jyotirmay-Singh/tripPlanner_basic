@@ -11,6 +11,7 @@ const mockToastShow = jest.fn();
 const mockSetStringAsync = jest.fn().mockResolvedValue(true);
 const mockListPendingExpenses = jest.fn().mockResolvedValue([]);
 let mockRole: 'owner' | 'admin' | 'member' | null = null;
+let mockCanManageMembers = false;
 let mockUser: any = { id: 'u1', email: 'member@gmail.com', is_super_admin: false };
 let mockSearchParams = { id: 't1' };
 
@@ -124,7 +125,7 @@ jest.mock('../../permissions', () => ({
   canModifyExpense: () => false,
   roleOf: () => mockRole,
   canEditTripSettings: () => true,
-  canManageMembers: () => false,
+  canManageMembers: () => mockCanManageMembers,
   canDeleteTrip: (_trip: any, _userId: any, isSuperAdmin: boolean) => isSuperAdmin,
 }));
 jest.mock('../../displayNames', () => jest.requireActual('../../displayNames'));
@@ -243,6 +244,7 @@ beforeEach(() => {
   mockListPendingExpenses.mockReset();
   mockListPendingExpenses.mockResolvedValue([]);
   mockRole = null;
+  mockCanManageMembers = false;
   mockUser = { id: 'u1', email: 'member@gmail.com', is_super_admin: false };
   mockSearchParams = { id: 't1' };
 });
@@ -688,6 +690,26 @@ describe('Member mobile contacts', () => {
 });
 
 describe('Trip identity header', () => {
+  it.each([false, true])('limits individual and family admin badges to member managers (%s)', async (canManage) => {
+    mockRole = 'admin';
+    mockCanManageMembers = canManage;
+    const renderer = await mountTrip({
+      trip: {
+        members: [
+          { ...INDIVIDUAL, user_id: 'group-manager' },
+          { id: 'family', kind: 'family', name: 'Family', family_members: ['Neha'],
+            family_member_ids: ['neha'], family_member_user_ids: ['family-manager'] },
+        ],
+      },
+    });
+    act(() => renderer.root.findByType('SegmentedControl' as any).props.onChange('members'));
+    const labels = renderer.root.findAllByType('T' as any).map(textContent);
+    expect(labels.filter((label: string) => label === 'Admin')).toHaveLength(canManage ? 2 : 0);
+    expect(labels.includes('Linked')).toBe(!canManage);
+    expect(labels.some((label: string) => /group admins/i.test(label))).toBe(false);
+    act(() => renderer.unmount());
+  });
+
   it('contains only identity information and reserves no financial row or fixed height', async () => {
     const longCode = 'UCK3RZ-LOCALIZED-SHARING-CODE-2026';
     const longName = 'Lakshadweep family reunion and island-hopping expedition';

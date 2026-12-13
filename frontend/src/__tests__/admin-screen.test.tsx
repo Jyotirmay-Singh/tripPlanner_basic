@@ -137,6 +137,8 @@ it('denies the route when a non-admin reaches it directly', async () => {
   });
 
   expect(renderer.root.findByProps({ testID: 'admin-denied' })).toBeTruthy();
+  expect(JSON.stringify(renderer.toJSON())).toContain('You don’t have access to this page.');
+  expect(JSON.stringify(renderer.toJSON())).not.toMatch(/application admin|admin access/i);
   expect(mockListAdminTrips).not.toHaveBeenCalled();
   act(() => renderer.unmount());
 });

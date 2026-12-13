@@ -43,7 +43,7 @@ function timestamp(value: string): string {
 
 function actionLabel(value: string): string {
   const text = value.replace(/[._]+/g, ' ');
-  return text ? `${text[0].toUpperCase()}${text.slice(1)}` : 'Admin action';
+  return text ? `${text[0].toUpperCase()}${text.slice(1)}` : 'Recorded action';
 }
 
 function auditValue(value: unknown): string {
@@ -107,7 +107,7 @@ export default function AdminScreen() {
       setNextCursor(page.next_cursor);
       setLoaded(true);
     } catch (caught: any) {
-      if (current === generation.current) setError(caught?.message || 'Could not load admin data');
+      if (current === generation.current) setError(caught?.message || 'Could not load this page.');
     } finally {
       if (current === generation.current) {
         setRefreshing(false);
@@ -127,11 +127,11 @@ export default function AdminScreen() {
   if (user?.is_super_admin !== true) {
     return (
       <TabScreen>
-        <TabPageHeader title="Admin" />
+        <TabPageHeader title="Splitora" />
         <EmptyState
           icon="lock"
-          title="Admin access required"
-          body="This area is available only to the application administrator."
+          title="Page unavailable"
+          body="You don’t have access to this page."
           testID="admin-denied"
         />
       </TabScreen>
@@ -209,7 +209,7 @@ export default function AdminScreen() {
       ) : rows.length === 0 ? (
         <EmptyState
           icon={view === 'trips' ? 'briefcase' : 'document'}
-          title={view === 'trips' ? 'No matching groups' : view === 'activity' ? 'No admin activity yet' : 'No money audit records yet'}
+          title={view === 'trips' ? 'No matching groups' : view === 'activity' ? 'No activity yet' : 'No money audit records yet'}
           body={view === 'trips'
             ? 'Try another group name, code, owner name, or Gmail address.'
             : view === 'activity'

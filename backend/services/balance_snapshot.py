@@ -58,7 +58,7 @@ def compute_balance_snapshot(trip: dict, expenses: list, settlements: list, paym
     except SettlementLedgerError as exc:
         generic = (
             "Settlement is temporarily unavailable because this group's ledger needs review. "
-            "Ask a group admin."
+            "Ask the group owner to review the balances."
         )
         detail = f"{generic} [{exc.code}: {exc}]" if diagnostic else generic
         raise HTTPException(status_code=409, detail=detail) from exc

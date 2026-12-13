@@ -429,8 +429,8 @@ describe('Deleting an account from Profile', () => {
     ['active_payment_attempt', 'Resolve active UPI payment in Goa first.', 'Open Settle up to resolve it.'],
     ['owner_trip_requires_deletion', 'Delete Goa before deleting this account.', 'link another member who can take ownership.'],
     ['reviewed_departure_required', 'Use Financial review to leave Goa.', 'Choose Review leaving this group.'],
-    ['eligibility_changed', 'Repair linked identity in Goa before deleting this account.', 'Ask a group admin or Support to fix your member link.'],
-    ['super_admin_account_protected', 'The fixed application super-admin account cannot be deleted.', 'This administrator account is protected from deletion.'],
+    ['eligibility_changed', 'Repair linked identity in Goa before deleting this account.', 'Ask the group owner or Support to fix your member link.'],
+    ['super_admin_account_protected', 'The fixed application super-admin account cannot be deleted.', 'This account is protected from deletion.'],
   ])('shows a next step or explanation for %s', async (code, message, guidance) => {
     mockGetDeletionImpact.mockResolvedValueOnce(deletionImpact({
       account_deletion_allowed: false,

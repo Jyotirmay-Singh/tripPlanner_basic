@@ -361,7 +361,7 @@ export default function JoinTrip() {
     }
     const requestCode = joinRequest?.trip.code || cleanCode;
     if (requestCode.length !== 6) {
-      setError('Open the original invitation link again, or ask an admin for a new one.');
+      setError('Open the original invitation link again or ask the person who invited you for a new one.');
       return;
     }
     await loadPreview({ code: requestCode });
@@ -495,7 +495,7 @@ export default function JoinTrip() {
             <Icon name="info" size={18} color={colors.textMuted} />
             <T variant="caption" muted style={styles.noteCopy}>
               This identity has group history and cannot be safely replaced. If it is incorrect,
-              ask a group admin to update the roster.
+              ask the group owner to update the member list.
             </T>
           </View>
         ) : null}
@@ -545,7 +545,7 @@ export default function JoinTrip() {
         <View style={styles.headingBlock}>
           <T variant="h1">Are you already listed?</T>
           <T muted>
-            Choose your name on {preview?.trip.name}. An owner or admin will confirm it before
+            Choose your name on {preview?.trip.name}. Your request will be reviewed before
             you get access.
           </T>
         </View>
@@ -624,7 +624,7 @@ export default function JoinTrip() {
     }> = {
       pending: {
         title: 'Waiting for approval',
-        description: 'A group owner or admin needs to confirm that this is you. You do not have group access yet.',
+        description: 'Your request is waiting for review. You’ll get group access after approval.',
         icon: 'clock',
         color: colors.warning,
       },
@@ -690,7 +690,7 @@ export default function JoinTrip() {
               <View style={[styles.noteCard, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}>
                 <Icon name="info" size={18} color={colors.textMuted} />
                 <T variant="caption" muted style={styles.noteCopy}>
-                  Admin note: {joinRequest.rejection_reason}
+                  Review note: {joinRequest.rejection_reason}
                 </T>
               </View>
             ) : null}

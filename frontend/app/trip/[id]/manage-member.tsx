@@ -5,7 +5,7 @@ import { api } from '../../../src/api';
 import { useAuth } from '../../../src/AuthContext';
 import { useTheme } from '../../../src/ThemeContext';
 import { SPACING } from '../../../src/theme';
-import { canManageAdmins, canRemoveMemberRow, roleOf } from '../../../src/permissions';
+import { canManageAdmins, canManageMembers, canRemoveMemberRow, roleOf } from '../../../src/permissions';
 import {
   isSettled, isLastFamilyMember, entityRemovable, entityBlockReason, entityRemoveLabel,
 } from '../../../src/removal';
@@ -62,6 +62,10 @@ export default function ManageMember() {
   }, [id, mid, toast]);
 
   useEffect(() => { load(); }, [load]);
+
+  if (trip && !canManageMembers(trip, user?.id, user?.is_super_admin === true)) {
+    return <Screen edges={['left', 'right', 'bottom']}><T>You don’t have access to this page.</T></Screen>;
+  }
 
   if (!trip || !member) {
     return <Screen edges={['left', 'right', 'bottom']}><T muted>Loading…</T></Screen>;
@@ -121,11 +125,11 @@ export default function ManageMember() {
       if (currentlyAdmin) {
         await api(`/trips/${id}/admins/${uid}`, { method: 'DELETE' });
         setAdminIds((prev) => prev.filter((u) => u !== uid));
-        toast.show('Admin removed', 'success');
+        toast.show('Group management access removed.', 'success');
       } else {
         await api(`/trips/${id}/admins`, { method: 'POST', body: { user_id: uid } });
         setAdminIds((prev) => (prev.includes(uid) ? prev : [...prev, uid]));
-        toast.show('Admin added', 'success');
+        toast.show('Group management access granted.', 'success');
       }
     } catch (e: any) { setError(e.message); toast.show(e.message || 'Could not update role', 'error'); }
     finally { setBusy(false); }
@@ -214,8 +218,7 @@ export default function ManageMember() {
         <Card>
           <T variant="label" muted>Group roles</T>
           <T variant="caption" muted style={{ marginTop: SPACING.sm }}>
-            Admin is held by a specific person, not the whole family. Promote a linked family member to
-            let them add and change members and expenses.
+            Group management access is assigned individually to linked family members.
           </T>
           {subMembers.map((sm, i) => {
             const smRole = sm.uid ? roleOfUid(sm.uid) : null;
@@ -234,12 +237,12 @@ export default function ManageMember() {
                 </View>
                 {!sm.uid ? (
                   <T variant="caption" muted>
-                    Not linked to an account yet — they can become admin after they join and link their account.
+                    They can receive management access after they join and link their account.
                   </T>
                 ) : isSmOwner ? (
-                  <T variant="caption" muted>Owner · root admin (cannot be removed).</T>
+                  <T variant="caption" muted>Transfer ownership before removing this person.</T>
                 ) : !viewerIsOwner ? (
-                  <T variant="caption" muted>Only the group owner can change admin roles.</T>
+                  <T variant="caption" muted>The group owner controls management access.</T>
                 ) : (
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm }}>
                     <Button
@@ -271,22 +274,22 @@ export default function ManageMember() {
         <T variant="label" muted>Group role</T>
         {!member.user_id ? (
           <T variant="caption" muted style={{ marginTop: SPACING.sm }}>
-            Only app users who have joined this group can become admins.
+            This person can receive management access after they join and link their account.
           </T>
         ) : isOwner ? (
           <View style={{ marginTop: SPACING.sm, flexDirection: 'row', alignItems: 'center', gap: SPACING.sm }}>
             <Icon name="shield-check" size={18} color={colors.primary} />
-            <T>Owner · root admin (cannot be removed)</T>
+            <T>Transfer ownership before removing this person.</T>
           </View>
         ) : !viewerIsOwner ? (
           <T testID="mm-admin-owner-note" variant="caption" muted style={{ marginTop: SPACING.sm }}>
-            Only the group owner can change admin roles.
+            The group owner controls management access.
           </T>
         ) : (
           <>
             <T variant="caption" muted style={{ marginTop: SPACING.sm, marginBottom: SPACING.sm }}>
               {isMemberAdmin
-                ? 'Admins can add and change members and expenses in this group.'
+                ? 'This person can add and change members and expenses in this group.'
                 : 'Promote to let this member add and change members and expenses.'}
             </T>
             <Button
@@ -304,7 +307,7 @@ export default function ManageMember() {
         {canTransferToMember ? (
           <View style={{ marginTop: SPACING.md }}>
             <T variant="caption" muted style={{ marginBottom: SPACING.sm }}>
-              Hand over ownership of this group. You will remain an admin.
+              Hand over ownership of this group. You can still manage members and expenses.
             </T>
             <Button
               testID="mm-transfer-ownership"
@@ -408,8 +411,8 @@ export default function ManageMember() {
         testID="mm-transfer-modal"
         title={`Make ${confirmTransfer?.name ?? memberLabel} the owner?`}
         message={user?.is_super_admin === true
-          ? 'The current owner remains a group admin. Your application-admin access will not change.'
-          : 'You will become a group admin. The new owner will control group admins and deletion.'}
+          ? 'The current owner can still manage members and expenses. The new owner manages group access and can delete the group once it is settled.'
+          : 'You can still manage members and expenses. The new owner manages group access and can delete the group once it is settled.'}
         onRequestClose={() => setConfirmTransfer(null)}
         actions={[
           { label: 'Transfer', variant: 'primary', testID: 'mm-transfer-confirm', onPress: () => confirmTransfer && doTransfer(confirmTransfer.uid) },

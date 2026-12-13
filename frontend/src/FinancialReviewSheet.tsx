@@ -113,8 +113,8 @@ export default function FinancialReviewSheet({ tripId, request, currency, names,
         {error ? <T accessibilityRole="alert">{error}</T> : null}
         {review ? <>
           <ReviewEffectsView effects={review.effects} currency={currency} names={names} />
-          <T>{review.requires_admin ? 'A current group admin must approve this correction.' : review.required_person_ids?.length
-            ? 'Every affected person must approve, or a group admin must approve with a reason.' : 'The expense creator, their family members, or a group admin may apply this uncovered change.'}</T>
+          <T>{review.requires_admin ? 'This correction requires approval in financial review.' : review.required_person_ids?.length
+            ? 'This correction needs approval from everyone affected or a documented approval in financial review.' : 'This change can be applied by someone with permission to edit the transaction.'}</T>
           <Button label="Submit reviewed correction" loading={busy} onPress={() => void run(true)} testID="financial-review-submit" />
         </> : null}
         <Button label={review ? 'Refresh preview' : 'Preview effects'} disabled={!reason.trim()} loading={busy}

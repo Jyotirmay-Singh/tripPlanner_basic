@@ -13,10 +13,23 @@ from services.coverage_read import coverage_response
 from services.coverage_support import CoverageError, fingerprint
 from services.expense_coverage import build_coverage_snapshot, make_share_revision
 from services.ledger_snapshot import LedgerSnapshot
+from services.settlement_intents import error as settlement_error
 from services.settlement_engine import SCALE, to_scaled
 
 CREATED = "2026-10-01T00:00:00+00:00"
 PAID = "2026-10-02T00:00:00+00:00"
+
+
+@pytest.mark.parametrize(("code", "message"), [
+    ("history_admin_review_required", "Historical payment records need financial review."),
+    ("historical_identity_admin_review_required", "A historical member record needs financial review before this payment can continue."),
+    ("reasoned_admin_action_required", "This action requires permission and a review reason."),
+])
+def test_review_errors_use_neutral_display_text_and_preserve_codes(code, message):
+    assert str(CoverageError(code)) == message
+    seen = settlement_error(code, 403)
+    assert seen.status_code == 403
+    assert seen.detail == {"code": code, "retryable": False, "message": message}
 
 
 def trip():

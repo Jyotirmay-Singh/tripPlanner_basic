@@ -95,7 +95,7 @@ def test_successful_expense_enqueues_after_insert(monkeypatch):
             "family",
             "Ravi_TheSharmas_2",
         ),
-        (TRIP, {"id": "application-admin"}, "m1", "Application Admin"),
+        (TRIP, {"id": "application-admin"}, "m1", "Splitora"),
     ],
 )
 def test_expense_notification_uses_trip_specific_actor_identity(

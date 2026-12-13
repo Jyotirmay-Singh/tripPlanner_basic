@@ -13,6 +13,7 @@ from models.auth import (
 from services import community_safety
 from services.mobile_claims import update_account_mobile
 from utils.common import gen_id, now_utc
+from utils.display_names import account_display_name
 from utils.email_rules import assert_gmail, normalize_email, email_is_verified
 from utils.security import hash_secret, verify_secret, create_token
 from utils.deps import get_current_user
@@ -42,7 +43,7 @@ MIN_PASSWORD_LENGTH = 9
 def _user_payload(user: dict) -> dict:
     """Public profile. Pending email verification never restricts application access."""
     return {
-        "id": user["id"], "email": user["email"], "name": user["name"],
+        "id": user["id"], "email": user["email"], "name": account_display_name(user),
         "role": user.get("role", "user"),
         "is_super_admin": is_super_admin(user),
         "email_verified": email_is_verified(user),
@@ -58,6 +59,8 @@ def _user_payload(user: dict) -> dict:
 def _self_profile_payload(user: dict) -> dict:
     """Preserve the existing /auth/me shape while stabilizing nullable UPI fields."""
     payload = dict(user)
+    if "name" in payload:
+        payload["name"] = account_display_name(user)
     payload["email_verified"] = email_is_verified(user)
     payload.pop("auth_token_versions", None)
     payload.pop("session_version", None)

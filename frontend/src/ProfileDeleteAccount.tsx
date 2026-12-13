@@ -37,9 +37,9 @@ function blockerMessage(blocker: Pick<DepartureBlocker, 'code' | 'message'>, tri
       return `${blocker.message} ${step}`;
     }
     case 'eligibility_changed':
-      return `${blocker.message} Ask a group admin or Support to fix your member link.`;
+      return `${blocker.message} Ask the group owner or Support to fix your member link.`;
     case 'super_admin_account_protected':
-      return 'This administrator account is protected from deletion.';
+      return 'This account is protected from deletion.';
     default:
       return blocker.message;
   }

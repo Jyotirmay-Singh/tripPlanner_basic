@@ -43,7 +43,7 @@ beforeEach(() => {
 async function mount() {
   let tree!: ReactTestRenderer;
   await act(async () => { tree = TestRenderer.create(<FinancialReview />); });
-  await act(async () => { tree.root.find(node => node.type === 'Input' && node.props.label === 'Review or admin override reason').props.onChangeText('Reviewed original receipt'); });
+  await act(async () => { tree.root.find(node => node.type === 'Input' && node.props.label === 'Review reason').props.onChangeText('Reviewed original receipt'); });
   return tree;
 }
 function button(tree: ReactTestRenderer, label: string) {

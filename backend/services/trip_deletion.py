@@ -7,11 +7,13 @@ from services.expense_coverage import build_coverage_snapshot
 from utils.balances import project_ledger_balances
 from utils.permissions import can_delete_trip, is_super_admin, viewer_id
 
+TRIP_DELETION_FORBIDDEN = "You don’t have permission to delete this group."
+
 
 def require_trip_deletion_allowed(ledger, viewer) -> None:
     trip = ledger.trip
     if not can_delete_trip(trip, viewer):
-        raise HTTPException(403, "Only the group owner or application admin can delete this group")
+        raise HTTPException(403, TRIP_DELETION_FORBIDDEN)
 
     balances = project_ledger_balances(ledger)
     settled = (
@@ -41,8 +43,9 @@ def require_trip_deletion_allowed(ledger, viewer) -> None:
 
     if settled:
         if viewer_id(viewer) != trip.get("owner_id"):
-            raise HTTPException(403, "Only the group owner can delete a fully settled group")
+            raise HTTPException(403, TRIP_DELETION_FORBIDDEN)
     elif not is_super_admin(viewer):
-        raise HTTPException(409,
-            "This group must be fully settled before its owner can delete it. "
-            "Only an application admin can delete an unsettled group.")
+        raise HTTPException(
+            409,
+            "Settle outstanding balances and resolve any pending payments or financial reviews before deleting this group.",
+        )

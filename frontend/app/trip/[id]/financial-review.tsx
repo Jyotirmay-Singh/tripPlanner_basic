@@ -8,7 +8,8 @@ import T from '../../../src/T';
 import { Screen, Card, Button, Input, Sheet, SegmentedControl } from '../../../src/ui';
 import { SPACING } from '../../../src/theme';
 import FinancialReviewSheet, { ReviewEffectsView } from '../../../src/FinancialReviewSheet';
-import { coverage, completeCoverage, requireFinancialConnection, type Coverage, type CoveragePerson, type Correction,
+import { coverage, completeCoverage, financialActionLabel, financialActorLabel, financialReviewReasonLabel,
+  requireFinancialConnection, type Coverage, type CoveragePerson, type Correction,
   type ReviewedIntent, type ReviewRequest, type ReviewPreview } from '../../../src/financialReview';
 import { hasUnresolvedSubmission, reviewedMutation, retryReviewedMutation } from '../../../src/reviewedSettlement';
 import ReviewedIntentPanel from '../../../src/ReviewedIntentPanel';
@@ -167,7 +168,7 @@ export default function FinancialReview() {
     {group?.archived_at ? <T>Group archived. History remains available. The owner must review a compensating reversal before new financial actions.</T> : null}
     {error ? <T accessibilityRole="alert" color={colors.danger}>{error}</T> : null}
     {recovery.error ? <T accessibilityRole="alert">{recovery.error}</T> : null}
-    <Input label="Review or admin override reason" value={reason} onChangeText={setReason} multiline />
+    <Input label="Review reason" value={reason} onChangeText={setReason} multiline />
     {group?.owner_id !== user?.id && myPeople.map(person => <Button key={person} label="Review leaving this group"
       variant="secondary" onPress={() => {
         const wallet = group?.members.find(row => people(row).some(value => value.id === person));
@@ -215,7 +216,7 @@ export default function FinancialReview() {
     </Card>)}
     <T variant="h3">Correction history</T>
     {corrections.map(row => <Card key={row.id} testID={row.id === focusCorrectionId ? 'focused-correction' : undefined}>
-      <T variant="h4">{row.operation.replaceAll('_', ' ')} · {row.status.replaceAll('_', ' ')}</T><T>{row.reason}</T>
+      <T variant="h4">{financialActionLabel(row.operation)} · {row.status.replaceAll('_', ' ')}</T><T>{row.reason}</T>
       <Button label="View effects and attributed history" variant="ghost" onPress={() => void run(async (token, valid) => {
         const result = await api<Correction>(`/trips/${id}/corrections/${row.id}`, { authToken: token });
         if (valid()) setHistory(result);
@@ -298,7 +299,7 @@ export default function FinancialReview() {
     <Sheet visible={mapping} onClose={() => { setMapping(false); setReconciliation(null); }} title="Review historical allocations" closeLabel="Close historical allocation review" trapFocus>
       <ScrollView style={{ maxHeight: 500 }} keyboardShouldPersistTaps="handled">
         <View style={{ gap: SPACING.md }}>
-          <T>Choose retained money for a conserving group allocation, or choose shares for a zero-money offset. An admin approval with the stated reason applies only the exact preview.</T>
+          <T>Choose retained money for a conserving group allocation, or choose shares for a zero-money offset. Approval applies only to the reviewed preview and requires a reason.</T>
           <SegmentedControl segments={[{ value: 'group', label: 'Retained group cash' }, { value: 'offset', label: 'Zero-money offset' }]}
             value={mappingMode} onChange={value => { setMappingMode(value); setReconciliation(null); }} />
           {mappingMode === 'group' ? (current?.unapplied_credit ?? []).map(row => <View key={row.source_id}>
@@ -332,7 +333,7 @@ export default function FinancialReview() {
               if (valid()) setReconciliation(result);
             })} />
           {reconciliation && <><ReviewEffectsView effects={reconciliation.effects} currency={current?.currency ?? ''} names={names} />
-            <Button label="Approve exact historical mapping as admin" disabled={busy} onPress={() => void run(async (token, valid) => {
+            <Button label="Approve exact historical mapping" disabled={busy} onPress={() => void run(async (token, valid) => {
               await mutate(`/trips/${id}/reconciliations`, { preview_id: reconciliation.id, preview_hash: reconciliation.preview_hash }, token);
               if (valid()) { setMapping(false); setReconciliation(null); }
             })} /></>}
@@ -342,7 +343,10 @@ export default function FinancialReview() {
     <Sheet visible={!!history} onClose={() => setHistory(null)} title="Correction effects and history" closeLabel="Close correction history" trapFocus>
       <ScrollView style={{ maxHeight: 500 }}>
       {history && <><ReviewEffectsView effects={history.effects} currency={current?.currency ?? ''} names={names} />
-        {history.action_history?.map((action, index) => <T key={index}>{action.actor_name_snapshot ?? 'Group reviewer'}: {action.operation} · {action.reason} · {action.created_at}</T>)}</>}
+        {history.action_history?.map((action, index) => {
+          const actionReason = action.reason ?? action.request?.reason;
+          return <T key={index}>{financialActorLabel(action.actor_name_snapshot, action.actor_role) ?? 'Recorded actor'} · {financialActionLabel(action.operation)} · {action.created_at}{actionReason ? ` · ${actionReason}` : ''}</T>;
+        })}</>}
       </ScrollView>
     </Sheet>
     <Sheet visible={!!historical} onClose={() => setHistorical(null)} title="Historical reconciliation report" closeLabel="Close historical report" trapFocus>
@@ -351,7 +355,7 @@ export default function FinancialReview() {
           <T>{historical.activation_blocked ? 'Review required before activation' : 'No accounting blockers found; activation still requires separate authorization.'}</T>
           {Object.entries(historical.counts).map(([key, value]) => <T key={key}>{key}: {value}</T>)}
           {Object.entries(historical.baseline_wallet_vector).map(([wallet, value]) => <T key={wallet}>{names[wallet] ?? 'Historical wallet'}: {value}; proposed difference {historical.reconciliation_difference[wallet] ?? '0'}</T>)}
-          {historical.review_cases.map((item, index) => <T key={index}>Review: {item.code.replaceAll('_', ' ')}</T>)}
+          {historical.review_cases.map((item, index) => <T key={index}>{financialReviewReasonLabel(item.code)}</T>)}
           <T>{historical.index_prerequisites.length} index prerequisites; {historical.source_link_duplicates.length} duplicate source links.</T>
           <T>This report changes no accounting records. Migration and activation are separate operator actions.</T>
         </>}

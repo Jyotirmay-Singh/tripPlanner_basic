@@ -653,8 +653,9 @@ future allocations by default; `reallocate_history` is an explicit separate corr
 removal checks the same gross blockers as individual removal. Departures check obligations, credit,
 reports, reservations and durable review cases even at zero net. Owners explicitly transfer ownership
 before leaving; last-person family dissolution must be selected. Account deletion requires reviewed
-departure from protected groups first. Group deletion becomes archival after blockers clear. Later
-reversal can reopen historical wallets without restoring account access or consent.
+departure from protected groups first. Group deletion becomes archival after blockers clear. When
+archiving is blocked, the group owner sees which financial work to resolve. Later reversal can
+reopen historical wallets without restoring account access or consent.
 
 UPI profiles carry monotonic `recipient_account_revision`; linked-account and recipient-address
 changes synchronously invalidate obsolete sending. Pending links/role approvals use current

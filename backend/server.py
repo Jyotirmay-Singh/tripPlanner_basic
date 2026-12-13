@@ -9,6 +9,7 @@ from config import logger, SUPER_ADMIN_EMAIL
 from database import client, db
 from utils.common import gen_id, now_utc
 from utils.date_rules import legacy_to_iso
+from utils.display_names import SERVICE_DISPLAY_NAME
 from utils.members import demote_family_entity_email
 from utils.email_rules import is_allowed_email
 from utils.security import hash_secret
@@ -53,7 +54,7 @@ async def _ensure_super_admin() -> None:
         await db.users.insert_one({
             "id": gen_id(),
             "email": admin_email,
-            "name": "Admin",
+            "name": SERVICE_DISPLAY_NAME,
             "password_hash": hash_secret(admin_password),
             "role": "super_admin",
             "created_at": now_utc().isoformat(),

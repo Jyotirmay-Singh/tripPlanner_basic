@@ -54,6 +54,14 @@ describe('chat identity', () => {
     expect(unreadBadge(7)).toBe('7');
     expect(unreadBadge(120)).toBe('99+');
   });
+
+  it('renders the legacy service sender label without changing participant names', () => {
+    expect(senderLabel(message({
+      sender_person_id: 'application-admin:service-user',
+      sender_name: 'Application Admin',
+    }))).toBe('Splitora');
+    expect(senderLabel(message({ sender_name: 'Admin' }))).toBe('Admin');
+  });
 });
 
 describe('chat message merging', () => {

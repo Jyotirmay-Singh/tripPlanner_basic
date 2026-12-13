@@ -68,7 +68,7 @@ export default function DebtSimplificationSetting({
             accessibilityLabel="Simplify group debts"
             accessibilityHint={canChange
               ? 'Combine balances to reduce repayments. Turning off requires confirmation.'
-              : 'Only the group owner or application administrator can change this setting.'}
+              : 'You don’t have permission to change this setting.'}
             value={value}
             disabled={readOnly}
             onValueChange={requestChange}

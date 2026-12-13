@@ -11,7 +11,8 @@ export const TRIP_ACTION_LABELS: Record<TripDeletionAction, string> = {
 
 const BLOCKER_MESSAGES = new Map([
   ['membership_unsettled', 'Settle the balance before leaving.'],
-  ['ledger_reconciliation_required', 'Ask a group admin to review the balance.'],
+  ['ledger_reconciliation_required', 'Ask the group owner to review the balance.'],
+  ['eligibility_changed', 'Ask the group owner to check your member link.'],
   ['active_payment_attempt', 'A UPI payment is pending.'],
   ['owner_trip_requires_deletion', 'No one can take ownership.'],
   ['ownership_transfer_required', 'Transfer ownership before leaving.'],

@@ -18,7 +18,7 @@ jest.mock('react-native', () => {
   return RN;
 });
 jest.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  useSafeAreaInsets: () => ({ top: 24, bottom: 16, left: 0, right: 0 }),
 }));
 jest.mock('../../ThemeContext', () => ({
   useTheme: () => ({
@@ -31,7 +31,7 @@ jest.mock('../../ThemeContext', () => ({
 jest.mock('../../T', () => {
   const R = require('react');
   const { Text } = require('react-native');
-  return { __esModule: true, default: (p: any) => R.createElement(Text, null, p.children) };
+  return { __esModule: true, default: (p: any) => R.createElement(Text, p, p.children) };
 });
 jest.mock('../../ui/Icon', () => {
   const R = require('react');
@@ -74,6 +74,13 @@ function mount(msg = 'Saved', type: ToastType = 'success') {
   return r;
 }
 
+function measure(r: any, fullHeight: number, previewHeight: number) {
+  act(() => {
+    findAllTestID(r, 'toast-full-measure')[0].props.onLayout({ nativeEvent: { layout: { height: fullHeight } } });
+    findAllTestID(r, 'toast-preview-measure')[0].props.onLayout({ nativeEvent: { layout: { height: previewHeight } } });
+  });
+}
+
 describe('Toast manual dismiss', () => {
   it('renders a labelled ✕ close button inside an active toast', () => {
     const r = mount('Expense added', 'success');
@@ -92,5 +99,53 @@ describe('Toast manual dismiss', () => {
 
     expect(hasTestID(r, 'toast-dismiss')).toBe(false);
     expect(hasText(r, 'Invalid credentials')).toBe(false);
+  });
+});
+
+describe('Toast message expansion', () => {
+  const message = 'Settle outstanding balances and resolve any pending payments or financial reviews before deleting this group.';
+
+  it('keeps overflowing text available while collapsed and expanded', () => {
+    const r = mount(message, 'error');
+    measure(r, 144, 72);
+    expect(findAllTestID(r, 'toast-preview')[0].props.numberOfLines).toBe(3);
+
+    act(() => { jest.advanceTimersByTime(10_000); });
+    const toggle = () => r.root.findAll((node: any) => node.props.testID === 'toast-expand' && node.props.onPress).at(-1);
+    expect(toggle().props.accessibilityState.expanded).toBe(false);
+    expect(hasText(r, 'Show more')).toBe(true);
+    act(() => toggle().props.onPress());
+    expect(toggle().props.accessibilityState.expanded).toBe(true);
+    expect(hasText(r, 'Show less')).toBe(true);
+    expect(hasTestID(r, 'toast-preview')).toBe(false);
+    expect(r.root.findAllByProps({ testID: 'toast-full-message' }).length).toBeGreaterThan(0);
+
+    act(() => { jest.advanceTimersByTime(10_000); });
+    act(() => toggle().props.onPress());
+    expect(toggle().props.accessibilityState.expanded).toBe(false);
+    expect(hasTestID(r, 'toast-preview')).toBe(true);
+    act(() => findAllTestID(r, 'toast-dismiss')[0].props.onPress());
+    expect(hasText(r, message)).toBe(false);
+    act(() => r.unmount());
+  });
+
+  it('dismisses short messages on time and starts the next toast collapsed', () => {
+    const r = mount();
+    measure(r, 24, 24);
+    expect(r.root.findAllByProps({ testID: 'toast-expand' })).toHaveLength(0);
+    act(() => { jest.advanceTimersByTime(3100); });
+    expect(hasText(r, 'Saved')).toBe(true);
+    act(() => { r.update(<ToastProvider><Harness msg={message} type="error" /></ToastProvider>); });
+    measure(r, 144, 72);
+    act(() => { jest.advanceTimersByTime(100); });
+    expect(hasText(r, 'Show more')).toBe(true);
+
+    act(() => { r.update(<ToastProvider><Harness msg="New message" type="info" /></ToastProvider>); });
+    measure(r, 24, 24);
+    act(() => { jest.advanceTimersByTime(3199); });
+    expect(hasText(r, 'New message')).toBe(true);
+    act(() => { jest.advanceTimersByTime(1); });
+    expect(hasText(r, 'New message')).toBe(false);
+    act(() => r.unmount());
   });
 });

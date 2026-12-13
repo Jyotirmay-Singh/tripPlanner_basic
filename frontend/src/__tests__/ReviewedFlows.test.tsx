@@ -9,7 +9,10 @@ import { coverageFixture, intentFixture, settlementTrip } from './expenseSettlem
 import type { SettlementQuote } from '../reviewedSettlement';
 import type { ReviewedIntent } from '../financialReview';
 jest.mock('../api', () => ({ api: jest.fn(), getToken: async () => 'fixture-token' }));
-jest.mock('../financialReview', () => ({ coverage: jest.fn(), completeCoverage: jest.fn(), requireFinancialConnection: jest.fn(async () => {}) }));
+jest.mock('../financialReview', () => ({
+  ...jest.requireActual('../financialReview'),
+  coverage: jest.fn(), completeCoverage: jest.fn(), requireFinancialConnection: jest.fn(async () => {}),
+}));
 jest.mock('expo-crypto', () => ({ randomUUID: () => 'fixture-mutation' }));
 jest.mock('../upiLauncher', () => ({ discoverUpiApps: async () => ({ apps: [] }), copyUpiId: jest.fn(async () => ({ ok: true })) }));
 jest.mock('../T', () => ({ __esModule: true, default: (p: any) => require('react').createElement('T', p, p.children) }));
@@ -147,6 +150,36 @@ test('offline panel exposes saved evidence without any report or approval action
   const { tree } = await mountPanel(intentFixture(), { live: false, sessionMode: 'offline', isAdmin: true });
   expect(tree.root.findAll(node => node.props.testID === 'settlement-confirm-leg-1')).toHaveLength(0);
   expect(mockApi).not.toHaveBeenCalled(); expect(requireFinancialConnection).not.toHaveBeenCalled();
+  await act(async () => tree.unmount());
+});
+
+test('shared payment history uses neutral review attribution and keeps participant attribution', async () => {
+  const row = intentFixture({
+    allocation_status: 'applied',
+    cash_legs: [{ ...intentFixture().cash_legs[0], receipt_status: 'approved' }],
+    approvals: [{ action: 'confirmed', leg_id: 'leg-1', actor_role: 'admin' }],
+    review_reasons: ['history_admin_review_required'],
+  });
+  mockApi.mockResolvedValue({
+    ...row,
+    action_history: [
+      { actor_user_id: 'private-reviewer', actor_name_snapshot: 'Private reviewer name', actor_role: 'super_admin',
+        operation: 'settlement.approval.admin_override' },
+      { actor_user_id: 'u-a', actor_name_snapshot: 'Participant name', actor_role: 'member',
+        operation: 'settlement.leg.report_paid' },
+    ],
+    reports: [{ id: 'report-1', reported_by: 'private-reviewer',
+      reporting_actor_snapshot: { name: 'Private reviewer name', role: 'super_admin' } }],
+  });
+  const { tree } = await mountPanel(row);
+  await act(async () => host(tree, 'settlement-history-intent-1').props.onPress());
+  const copy = JSON.stringify(tree.toJSON());
+  expect(copy).toContain('Confirmed after review');
+  expect(copy).toContain('Group review');
+  expect(copy).toContain('Allocation approval');
+  expect(copy).toContain('Historical payment records need financial review');
+  expect(copy).toContain('Participant name');
+  expect(copy).not.toMatch(/Private reviewer name|super_admin|admin_override|Admin approved|history_admin_review_required/);
   await act(async () => tree.unmount());
 });
 

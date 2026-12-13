@@ -545,7 +545,7 @@ async def _confirm_received_transaction(
             raise HTTPException(404, "Group not found")
         reject_legacy_write(trip)
         if not can_review_upi_attempt(trip, attempt.get("to_member_id"), user):
-            raise HTTPException(403, "Only the recipient or a group admin can confirm this payment")
+            raise HTTPException(403, "You don’t have permission to confirm this payment.")
 
         balances = await _compute_balances(trip_id, diagnostic=is_trip_admin(trip, user), session=session)
         payable = _suggested_amount(
@@ -701,7 +701,7 @@ async def update_payment_attempt_recipient(
         return await settlement_intents.approve(trip_id, attempt["settlement_intent_id"], contract, user)
 
     if not can_review_upi_attempt(trip, attempt.get("to_member_id"), user):
-        raise HTTPException(403, "Only the recipient or a group admin can review this payment")
+        raise HTTPException(403, "You don’t have permission to review this payment.")
 
     if body.action == "confirm_received":
         confirmed, event_type, notification_metadata = await _confirm_received_transaction(

@@ -13,7 +13,7 @@ from services.coverage_allocations import (
     plan_group_allocations, plan_offset_allocations, validate_plan, validate_allocation_bundle,
 )
 from services.coverage_journal import append_coverage_event, run_snapshot_transaction
-from services.coverage_support import CoverageError, fingerprint, money, stable_id, timestamp, whole_units
+from services.coverage_support import REVIEW_ERROR_MESSAGES, CoverageError, fingerprint, money, stable_id, timestamp, whole_units
 from services.expense_coverage import build_coverage_snapshot, _components, _review
 from services.ledger_snapshot import load_ledger
 from services.ledger_transactions import TransactionUnavailableError, is_retryable_transaction_error
@@ -32,7 +32,10 @@ ACTIVE = {"initiated", "reported", "awaiting_confirmation", "needs_review", "awa
 
 
 def error(code, status=409):
-    return HTTPException(status, detail={"code": code, "retryable": status in {409, 503}})
+    detail = {"code": code, "retryable": status in {409, 503}}
+    if code in REVIEW_ERROR_MESSAGES:
+        detail["message"] = REVIEW_ERROR_MESSAGES[code]
+    return HTTPException(status, detail=detail)
 
 
 def actions_ready():

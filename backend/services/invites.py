@@ -145,7 +145,7 @@ async def retire_legacy_invites() -> None:
 
 def _invite_error(status: str) -> HTTPException:
     messages = {
-        "revoked": "This invitation link was reset. Ask a group admin for the current link.",
+        "revoked": "This invitation link was replaced. Ask the person who invited you for a new link.",
         "invalid": "This invitation is not valid.",
         "disabled": "Invitation links are temporarily unavailable.",
     }

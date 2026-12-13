@@ -231,7 +231,7 @@ it('shows a balance that needs group-admin review without presenting a missing a
 
   const result = byTestId(root, 'delete-account-result');
   const copy = result.findAll((row) => row.type === 'T').map((row) => row.props.children);
-  expect(copy).toContain('Ask a group admin to review the balance.');
+  expect(copy).toContain('Ask the group owner to review the balance.');
   expect(copy).not.toContain('No blockers found');
   expect(copy.flat()).not.toContain('Your position ');
 });

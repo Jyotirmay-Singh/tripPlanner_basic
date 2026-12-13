@@ -27,6 +27,16 @@ stable across add/edit/delete because Mongo ``$push`` / ``$set`` / ``$pull`` pre
 from typing import Dict, List
 
 from utils.members import normalize_name
+from utils.permissions import is_super_admin
+
+
+SERVICE_DISPLAY_NAME = "Splitora"
+
+
+def account_display_name(user: dict) -> str:
+    """Use a neutral label for the original service account's generated display name."""
+    name = user["name"]
+    return SERVICE_DISPLAY_NAME if name == "Admin" and is_super_admin(user) else name
 
 
 def _suffixed(items: List[str]) -> List[str]:

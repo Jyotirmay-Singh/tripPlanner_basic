@@ -10,6 +10,7 @@ from services.coverage_journal import store_new_share_revision
 from models.expense import ExpenseIn, ExpenseUpdate
 from models.exchange_rate import ConversionRequest, ReconvertIn
 from utils.common import gen_id
+from utils.display_names import SERVICE_DISPLAY_NAME
 from utils.deps import get_current_user, _trip_or_404, _expense_modify_or_403
 from services.receipts import delete_receipts_for_expense
 from services.expense_shares import expense_share_breakdown
@@ -273,7 +274,7 @@ async def _create_retryable_expense(trip_id, body, user, doc, converted, force,
         actor = resolve_chat_sender(live_trip, user["id"])
         actor_name = actor.get("sender_name") if actor else None
         if not actor_name and is_super_admin(user):
-            actor_name = "Application Admin"
+            actor_name = SERVICE_DISPLAY_NAME
         await enqueue_notification_event(
             event_type="expense.created", source_id=doc["id"], trip_id=trip_id,
             actor_user_id=user["id"], actor_name=actor_name,
@@ -420,8 +421,7 @@ async def add_expense(trip_id: str, body: ExpenseIn, background_tasks: Backgroun
     actor = resolve_chat_sender(trip, user["id"])
     actor_name = actor.get("sender_name") if actor else None
     if not actor_name and is_super_admin(user):
-        # Match the existing privileged trip identity used by group chat.
-        actor_name = "Application Admin"
+        actor_name = SERVICE_DISPLAY_NAME
     description = (body.description or "").strip()
     expense_heading = description or body.category
     await enqueue_notification_event(

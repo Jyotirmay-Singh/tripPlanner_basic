@@ -18,6 +18,7 @@ import { useTheme } from './ThemeContext';
 import {
   chatMessageKey,
   chatDateKey,
+  chatSenderName,
   formatChatClock,
   formatChatDate,
   senderLabel,
@@ -105,7 +106,7 @@ export default function TripChat({
     switch (connection.status) {
       case 'connecting': return 'Connecting to the group conversation.';
       case 'connected': return canModerateMessages
-        ? 'You are connected in privileged admin mode. Group members can continue using this conversation normally.'
+        ? 'Group support access is active. Group members can continue using this conversation.'
         : null;
       case 'reconnecting': return 'Connection interrupted. Messages remain available while chat reconnects.';
       case 'offline': return 'You are offline. Unsent messages stay on this device for retry.';
@@ -279,7 +280,7 @@ export default function TripChat({
           {!mine ? (
             <View style={[styles.identityMark, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}>
               <T variant="caption" color={colors.primary} style={{ fontFamily: FONTS.bodyBold }}>
-                {initials(item.sender_name)}
+                {initials(chatSenderName(item))}
               </T>
             </View>
           ) : null}
@@ -365,7 +366,7 @@ export default function TripChat({
           {mine ? (
             <View style={[styles.identityMark, { backgroundColor: colors.primary, borderColor: colors.primary }]}>
               <T variant="caption" color={colors.primaryText} style={{ fontFamily: FONTS.bodyBold }}>
-                {initials(item.sender_name)}
+                {initials(chatSenderName(item))}
               </T>
             </View>
           ) : null}
@@ -611,7 +612,7 @@ export default function TripChat({
         visible={showOwnerActions}
         onClose={() => setShowOwnerActions(false)}
         title="Chat options"
-        message="Group owners and application administrators can clear the conversation for everyone."
+        message="This clears the conversation for everyone in the group."
         actions={[
           {
             label: 'Clear chat history', icon: 'trash', variant: 'destructive',

@@ -107,7 +107,7 @@ async def _download_report_data(trip_id: str, token: str):
     except ReportReconciliationError as exc:
         raise HTTPException(
             409, "This report could not be reconciled with the group's balances. "
-            "Ask a group admin to review the source records. " + str(exc)
+            "Ask the group owner to review the source records. " + str(exc)
         ) from exc
 
 

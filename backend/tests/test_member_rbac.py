@@ -306,7 +306,7 @@ class TestMemberRBAC:
         self._join_trip(api_client, member_token, trip["code"])
         r_mem = self._update_member(api_client, member_token, tid, m["id"], {"name": "TEST_X"})
         assert r_mem.status_code == 403, r_mem.text
-        assert r_mem.json()["detail"] == "Admin privileges required"
+        assert r_mem.json()["detail"] == "You don’t have permission to make this change."
 
     # ---------- gap 5: admin can still perform individual->family in-place merge ----------
     def test_admin_can_merge_individual_into_family_in_place(self, api_client, test_user):

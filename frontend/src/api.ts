@@ -212,14 +212,24 @@ export async function setToken(t: string | null) {
   await setStoredToken(t);
 }
 
-function formatDetail(d: any): string {
+const ACTION_FAILED = 'This action could not be completed. Please try again.';
+const ROLE_IN_ERROR = /(?:^|[^a-z0-9])(?:admins?|administrat(?:ors?|ion|ive)|moderators?)(?=$|[^a-z0-9])/i;
+
+function formatDetail(d: any, status: number): string {
   let message: string;
   if (d == null) message = 'Something went wrong';
   else if (typeof d === 'string') message = d;
   else if (Array.isArray(d)) message = d.map((e) => (e?.msg ? e.msg : JSON.stringify(e))).join(' ');
   else if (d?.message) message = d.message;
   else if (d?.msg) message = d.msg;
-  else message = 'This action could not be completed. Please try again.';
+  else message = ACTION_FAILED;
+  // Older servers send role names in visible errors. Keep their HTTP status and recovery data.
+  if (status === 409 && message.startsWith('This group must be fully settled before its owner can delete it.')) {
+    return 'Settle outstanding balances and resolve any pending payments or financial reviews before deleting this group.';
+  }
+  if (ROLE_IN_ERROR.test(message)) {
+    return status === 403 ? 'You don’t have permission to perform this action.' : ACTION_FAILED;
+  }
   // Backend status/detail codes remain intact for recovery; display copy stays user-facing.
   return message.replace(/\bunavailable\b/gi, 'not available');
 }
@@ -275,7 +285,7 @@ export async function api<T = any>(
         try { listener(requestToken); } catch { /* Preserve the original HTTP error. */ }
       }
     }
-    const msg = formatDetail(data?.detail ?? data);
+    const msg = formatDetail(data?.detail ?? data, res.status);
     const detail = data?.detail;
     throw new ApiError(msg, {
       status: res.status,
@@ -644,7 +654,7 @@ export async function uploadReceipt(
   let data: any = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
   if (!res.ok) {
-    const err: any = new Error(formatDetail(data?.detail ?? data));
+    const err: any = new Error(formatDetail(data?.detail ?? data, res.status));
     err.status = res.status;
     err.data = data;
     throw err;

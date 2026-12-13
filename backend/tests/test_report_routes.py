@@ -82,6 +82,7 @@ def test_download_loads_each_source_once_and_preserves_public_contract(monkeypat
     source, fake = install(monkeypatch)
     note = 'Shared in the app only'
     source.expenses[0]['note'] = note
+    source.expenses[0].update(actor_role='super_admin', actor_name_snapshot='Application Admin')
     monkeypatch.setattr(reports, '_compute_balances', AsyncMock(side_effect=AssertionError('Export must reuse preloaded records')))
     route = getattr(reports, 'report_' + kind)
     response = asyncio.run(route('sample-group', 'token'))
@@ -105,11 +106,13 @@ def test_download_loads_each_source_once_and_preserves_public_contract(monkeypat
         assert wb.sheetnames == ['Summary', 'Members & Families', 'Transactions', 'Payments']
         assert wb['Summary']['B9'].value == build_report_data(source).net
         assert not any(note in str(cell) for sheet in wb for row in sheet.values for cell in row)
+        assert not any('Application Admin' in str(cell) for sheet in wb for row in sheet.values for cell in row)
     else:
         assert content.startswith(b'%PDF')
         pages = PdfReader(io.BytesIO(content)).pages
         assert len(pages) >= 4
         assert note not in ' '.join(page.extract_text() for page in pages)
+        assert 'Application Admin' not in ' '.join(page.extract_text() for page in pages)
 
 
 @pytest.mark.parametrize('kind', ['xlsx', 'pdf'])
@@ -141,6 +144,7 @@ def test_reconciliation_failure_returns_409_before_starting_download(monkeypatch
         asyncio.run(getattr(reports, 'report_' + kind)('sample-group', 'token'))
     assert error.value.status_code == 409
     assert 'could not be reconciled' in error.value.detail
+    assert 'Ask the group owner to review the source records.' in error.value.detail
     assert 'Allocation total mismatch.' in error.value.detail
 
 

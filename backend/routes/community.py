@@ -329,7 +329,7 @@ async def resolve_report(case_id: str, body: ReportResolution, user=Depends(requ
                       "resolution_note": body.note, "moderator_user_id": user["id"]}},
         )
         if not result.matched_count:
-            raise HTTPException(409, "Another moderator is reviewing this report. Refresh.")
+            raise HTTPException(409, "This report is already being reviewed. Refresh to check its status.")
     elif case.get("action") != body.action:
         raise HTTPException(409, "Retry the pending moderation action before choosing another action.")
     if body.action == "remove_content":

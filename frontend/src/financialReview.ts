@@ -28,7 +28,8 @@ export type Correction = { id: string; operation: CorrectionOperation; target_id
   required_person_ids: string[]; requires_admin: boolean; effects: ReviewEffects;
   approvals: { actor_user_id: string; person_id?: string; created_at: string; reason?: string }[];
   renewal_request?: ReviewRequest;
-  action_history?: { actor_name_snapshot?: string; operation: string; reason: string; created_at: string }[] };
+  action_history?: { actor_name_snapshot?: string; actor_role?: string; operation: string; reason?: string;
+    request?: { reason?: string }; created_at: string }[] };
 export type CoverageSource = 'wallet_funding' | 'direct' | 'group' | 'approved_offset' | 'historical_inferred';
 export type CoverageLine = { bundle_id?: string; amount: string; kind: string; share_id?: string;
   revision_id?: string; source_id?: string; explanation?: string; reversed?: boolean;
@@ -76,6 +77,32 @@ export type ReviewedIntent = { id: string; method: string; mode: string; version
     initiated_at?: string; confirmed_at?: string }[];
   action_history?: { actor_user_id?: string; actor_name_snapshot?: string; actor_role?: string; operation?: string; created_at?: string;
     request?: { client_mutation_id?: string; reason?: string; leg_id?: string }; resource_binding?: { leg_id?: string } }[] };
+
+export function isGroupReviewer(role: string | undefined): boolean {
+  return role === 'owner' || role === 'admin' || role === 'super_admin';
+}
+
+export function financialActorLabel(name?: string, role?: string): string | undefined {
+  return isGroupReviewer(role) ? 'Group review' : name;
+}
+
+export function financialActionLabel(operation?: string): string {
+  const action = operation?.split('.').pop();
+  if (action === 'admin_override') return 'Allocation approval';
+  if (action === 'admin_approve') return 'Approval after review';
+  if (action === 'grant_admin' || action === 'revoke_admin') return 'Group access change';
+  if (!action) return 'Recorded action';
+  return action[0].toUpperCase() + action.slice(1).replaceAll('_', ' ');
+}
+
+export function financialReviewReasonLabel(reason: string): string {
+  switch (reason) {
+    case 'history_admin_review_required': return 'Historical payment records need financial review';
+    case 'historical_identity_admin_review_required': return 'A historical member record needs financial review';
+    case 'reasoned_admin_action_required': return 'Permission and a review reason are required';
+    default: return reason.replaceAll('_', ' ');
+  }
+}
 
 export function guardedTrip(trip: { expense_settlement_activation_version?: number; financial_write_guard_version?: number } | null | undefined) {
   return !!(trip?.expense_settlement_activation_version || trip?.financial_write_guard_version);

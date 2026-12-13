@@ -85,6 +85,10 @@ def test_auth_payload_exposes_only_server_verified_super_admin_status():
 
     assert auth._user_payload(privileged)["is_super_admin"] is True
     assert auth._user_payload(spoofed)["is_super_admin"] is False
+    assert auth._user_payload(privileged)["name"] == "Splitora"
+    assert auth._self_profile_payload(privileged)["name"] == "Splitora"
+    assert auth._user_payload(spoofed)["name"] == "Admin"
+    assert auth._user_payload({**privileged, "name": "Priya"})["name"] == "Priya"
 
 
 def test_trip_guard_allows_super_admin_but_still_rejects_normal_outsider(monkeypatch):
@@ -152,6 +156,7 @@ def test_startup_seeds_fixed_admin_only_when_missing(monkeypatch):
     inserted = users.insert_one.await_args.args[0]
     assert inserted["email"] == SUPER_ADMIN_EMAIL
     assert inserted["role"] == "super_admin"
+    assert inserted["name"] == "Splitora"
     assert inserted["email_verified"] is False
     assert inserted["password_hash"] == "hashed:configured-secret"
     users.update_one.assert_not_awaited()
@@ -443,10 +448,24 @@ def test_nonmember_super_admin_chat_uses_privileged_sender_identity(monkeypatch)
     ))
 
     stored = messages.insert_one.await_args.args[0]
-    assert stored["sender_name"] == "Application Admin"
+    assert stored["sender_name"] == "Splitora"
     assert stored["sender_person_id"] == f"application-admin:{SUPER_ADMIN['id']}"
-    assert result["sender_name"] == "Application Admin"
+    assert result["sender_name"] == "Splitora"
+    assert chat._broadcast.await_args.args[1]["data"]["sender_name"] == "Splitora"
+    assert chat.enqueue_notification_event.await_args.kwargs["sender_name"] == "Splitora"
     audit.assert_awaited_once()
+
+
+def test_legacy_service_chat_identity_has_neutral_display():
+    document = {
+        "sender_person_id": f"application-admin:{SUPER_ADMIN['id']}",
+        "sender_name": "Application Admin",
+        "text": "Maintenance update",
+    }
+
+    assert chat.public_chat_message(document)["sender_name"] == "Splitora"
+    assert document["sender_name"] == "Application Admin"
+    assert chat.public_chat_message({**document, "sender_person_id": "person-1", "sender_name": "Priya"})["sender_name"] == "Priya"
 
 
 class AdminAuthSocket:

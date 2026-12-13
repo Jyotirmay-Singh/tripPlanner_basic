@@ -19,11 +19,13 @@ from services.ledger_snapshot import LedgerSnapshot
 from services.trip_deletion import require_trip_deletion_allowed
 from tests.test_expense_coverage import applied, expense, ledger, share, trip
 from tests.test_financial_corrections import planned, version_two
+from utils import deps
 from utils.common import now_utc
 
 
 OWNER = {"id": "admin"}
 APPLICATION_ADMIN = {"id": "application-admin", "email": SUPER_ADMIN_EMAIL, "role": "super_admin"}
+UNSETTLED_MESSAGE = "Settle outstanding balances and resolve any pending payments or financial reviews before deleting this group."
 
 
 def deletion_ledger(settled):
@@ -64,6 +66,9 @@ def test_deletion_permission_matrix(settled, viewer, status):
         with pytest.raises(HTTPException) as error:
             require_trip_deletion_allowed(data, viewer)
         assert error.value.status_code == status
+        assert error.value.detail == (
+            UNSETTLED_MESSAGE if status == 409 else "You don’t have permission to delete this group."
+        )
     assert data == before
 
 
@@ -72,6 +77,20 @@ def test_application_admin_can_delete_their_own_group(settled):
     data = deletion_ledger(settled)
     data.trip["owner_id"] = APPLICATION_ADMIN["id"]
     require_trip_deletion_allowed(data, APPLICATION_ADMIN)
+
+
+def test_member_deletion_is_rejected_before_loading_the_ledger(monkeypatch):
+    data = deletion_ledger(False)
+    monkeypatch.setattr(deps, "_trip_or_404", AsyncMock(return_value=data.trip))
+    load_ledger = AsyncMock()
+    monkeypatch.setattr(trips, "load_ledger", load_ledger)
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(trips.delete_trip(data.trip["id"], user={"id": "u_b"}))
+
+    assert error.value.status_code == 403
+    assert error.value.detail == "You don’t have permission to delete this group."
+    load_ledger.assert_not_awaited()
 
 
 def test_rounded_zero_with_exact_outstanding_money_is_unsettled():
@@ -151,6 +170,7 @@ def test_reviewed_archive_preview_rejects_unsettled_owner():
     with pytest.raises(HTTPException) as error:
         planned(data, "archive_trip", data.trip["id"])
     assert error.value.status_code == 409
+    assert error.value.detail == UNSETTLED_MESSAGE
 
 
 @pytest.mark.parametrize("settled,status", [(False, None), (True, 403)])
@@ -210,6 +230,8 @@ def test_rejected_deletion_performs_no_cleanup(monkeypatch, settled, viewer, del
     with pytest.raises(HTTPException) as error:
         asyncio.run(trips.delete_trip(data.trip["id"], user=viewer))
     assert error.value.status_code == status
+    if not settled:
+        assert error.value.detail == UNSETTLED_MESSAGE
     revoke.assert_not_awaited()
     receipts.assert_not_awaited()
     if settled and viewer == OWNER:

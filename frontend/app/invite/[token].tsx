@@ -34,11 +34,11 @@ const APP_LOGO = require('../../assets/images/icon.png');
 const failureCopy: Record<LandingFailure, { title: string; body: string }> = {
   invalid: {
     title: 'This invite is not valid',
-    body: 'Check that the complete link was opened, or ask a group admin to share a new one.',
+    body: 'Open the full invitation link or ask the person who invited you for a new one.',
   },
   revoked: {
     title: 'This invite is no longer active',
-    body: 'A group admin reset this link. Ask them to share the current invitation.',
+    body: 'This invitation link was replaced. Ask the person who invited you for a new link.',
   },
   disabled: {
     title: 'Invite links are paused',
@@ -202,7 +202,7 @@ export default function InviteLanding() {
                   <T variant="h1" testID="invite-trip-name">Join {invite.trip_name}</T>
                   <T muted>
                     Your place in this group is ready to confirm. We’ll match you with the right
-                    person or ask an admin to approve your request.
+                    person or ask the group owner to review your request.
                   </T>
                   {Platform.OS === 'web' ? (
                     <View style={styles.actions}>

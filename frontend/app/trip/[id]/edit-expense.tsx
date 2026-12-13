@@ -506,7 +506,7 @@ export default function EditExpense() {
               <View testID="expense-readonly-note" style={[styles.readonlyNote, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}>
                 <Icon name="lock" size={16} color={colors.textMuted} />
                 <T variant="caption" muted style={{ flex: 1 }}>
-                  Only the person who added this transaction, their family members, or a group admin can edit it.
+                  You don’t have permission to edit this transaction.
                 </T>
               </View>
             )}

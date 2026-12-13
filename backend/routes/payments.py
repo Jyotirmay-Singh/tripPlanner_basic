@@ -197,7 +197,7 @@ async def payment_recipient_details(
         raise HTTPException(404, "Member not found")
 
     if not can_inspect_upi_recipient_details(trip, from_member_id, user):
-        raise HTTPException(403, "Only the payer or a group admin can view payment details")
+        raise HTTPException(403, "You don’t have permission to view these payment details.")
 
     balances = await _compute_balances(trip_id, diagnostic=is_trip_admin(trip, user))
     active = any(
@@ -407,7 +407,7 @@ async def _create_retryable_payment(trip_id: str, body: PaymentCreate, user: dic
         if not is_super_admin(user) and user["id"] not in trip.get("user_ids", []):
             raise HTTPException(403, "Not a member of this group")
         if not can_record_payment(trip, body.to_member_id, user):
-            raise HTTPException(403, "Only the receiver or a group admin can record this payment")
+            raise HTTPException(403, "You don’t have permission to record this payment.")
         amount, audit_fields = validate_new_amount(trip, body.amount)
         if body.from_member_id == body.to_member_id:
             raise HTTPException(400, "A payment cannot be from and to the same member")
@@ -529,7 +529,7 @@ async def record_payment(trip_id: str, body: ReviewedWrite | PaymentCreate, back
     reject_legacy_write(trip)
     current_version = trip.get("version", 0)
     if not can_record_payment(trip, body.to_member_id, user):
-        raise HTTPException(403, "Only the receiver or a group admin can record this payment")
+        raise HTTPException(403, "You don’t have permission to record this payment.")
     amount, audit_fields = validate_new_amount(trip, body.amount)
     if body.from_member_id == body.to_member_id:
         raise HTTPException(400, "A payment cannot be from and to the same member")
