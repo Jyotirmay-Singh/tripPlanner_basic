@@ -249,8 +249,9 @@ Settled groups remain tappable and can still be opened normally.
   - **Settle Up** — show who owes whom
   - **✏️ pencil** — edit group name, dates, and budget; the official currency remains locked
   - **🗑 trash** — delete a group you own
-- Before deleting a group, settle outstanding balances and resolve pending payments and financial
-  reviews. If you are asked to type the group name, capitalization and surrounding spaces are ignored.
+- Before deleting a group, complete the payments listed in **Settle Up** and resolve any pending
+  payments and financial reviews. A rounding difference counts as settled when there is no payment
+  due. If you are asked to type the group name, capitalization and surrounding spaces are ignored.
 - A long notification stays visible for reading. Tap **Show more** to read the full message,
   **Show less** to collapse it, or **×** to dismiss it.
 

@@ -17,7 +17,7 @@ def require_trip_deletion_allowed(ledger, viewer) -> None:
 
     balances = project_ledger_balances(ledger)
     settled = (
-        balances["settlement_projection"]["status"] == "settled_exactly"
+        balances["settlement_projection"]["status"] in {"settled_exactly", "settled_within_rounding"}
         and not balances["transfers"]
     )
     if settled:

@@ -2,7 +2,8 @@
 
 ## Group deletion, role visibility, and notifications
 
-- Blocked group deletion and reviewed archiving explain which financial work must be resolved.
+- Owners can delete a group with no payable whole-unit transfers once pending financial work is
+  resolved. Blocked group deletion and reviewed archiving explain which work must be resolved.
   Group manager badges appear in member-management views. Shared messages use neutral service
   and review attribution. The client also uses neutral text for older server errors and legacy
   service chat labels. Existing permission checks and audit records support authorized operations.
