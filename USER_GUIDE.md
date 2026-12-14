@@ -140,7 +140,7 @@ APK retains its own capabilities until updated. Final Play acceptance remains pe
 
 | Tab | Purpose |
 |---|---|
-| 🏠 **Home** | Your two most recently active groups + your net position in INR |
+| 🏠 **Home** | Your two most recently active groups + your net position in your most-used group currency |
 | 💼 **Groups** | All groups you've created or joined, most recently active first |
 | 📊 **Reports** | One-tap XLSX or PDF download per group |
 
@@ -150,12 +150,19 @@ Open **Profile** from the header avatar to manage your account, preferences, and
 
 ## 3. Groups
 
-The **Home** tab keeps one **Net position** card showing your signed total from **INR groups only**.
-A positive amount means you're owed money; a negative amount means you owe money. Groups in other
-currencies are excluded from this total and are not converted to INR. If you have no INR groups,
-the card shows **INR 0**. The total number of groups appears below the balance. The same card is used
-across screen sizes and saved offline views; the Create group and Join group buttons stack on narrow
-screens or when larger text is enabled.
+The **Home** tab shows your signed **Net position** in the official currency used by the most groups
+you belong to, including settled groups. Ties are resolved by the most recent group activity, then
+alphabetically by currency code. A positive amount means you're owed money and a negative amount
+means you owe money. The total number of groups appears below the balance. With no groups, the card
+shows **INR 0**. When you join or create your first group, it shows that group's official currency.
+
+If your groups use multiple official currencies, tap **View more currencies** under the group count
+to see the other totals in their own currencies. **You owe** appears first, followed by **You’re owed**
+and any **Zero net** currencies. Within each section, the most recent activity of a group with a
+balance comes first, followed by alphabetical currency code for ties. Fully settled currencies use
+their most recent group activity. Tap a currency to see its individual group balances. Saved offline
+views use the same layout, and **Create group** and **Join group** stack on narrow screens or when
+larger text is enabled.
 
 Below that summary, Home shows the first two groups from the server's activity-ordered list. The
 **Groups** tab shows the complete list in the same order. Qualifying activity includes saved expense,

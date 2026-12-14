@@ -1,5 +1,5 @@
-import React, { useCallback, useRef, useState } from 'react';
-import { StyleSheet, View, useWindowDimensions } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useAuth } from '../../src/AuthContext';
 import { loadDashboardOverview, readFailureTitle, type DashboardOverview, type ReadResult } from '../../src/offlineReads';
@@ -11,9 +11,10 @@ import { compositionLabel } from '../../src/composition';
 import { formatTripDates } from '../../src/date';
 import UnverifiedBanner from '../../src/UnverifiedBanner';
 import TabPageHeader from '../../src/TabPageHeader';
-import { groupBalancesByCurrency } from '../../src/tripBalance';
+import { summarizeDashboardBalances } from '../../src/dashboardBalances';
+import DashboardCurrencyDetails from '../../src/DashboardCurrencyDetails';
 import {
-  TabScreen, Card, Button, ListRow, EmptyState, AmountText, SkeletonCard,
+  TabScreen, Card, Button, ListRow, EmptyState, AmountText, SkeletonCard, Icon,
 } from '../../src/ui';
 
 type Member = { id: string; name: string; kind: 'individual' | 'family'; family_members: string[]; user_id?: string | null; email?: string | null };
@@ -29,6 +30,7 @@ export default function Dashboard() {
   } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [currencyDetailsAccount, setCurrencyDetailsAccount] = useState<string | null>(null);
   const loadGeneration = useRef(0);
 
   const load = useCallback(async (preferCache = false) => {
@@ -54,10 +56,14 @@ export default function Dashboard() {
 
   const read = storedRead && storedRead.accountId === user?.id ? storedRead.result : null;
   const trips = read?.data?.trips ?? [];
-  const rows = read?.data?.balances ? Object.values(read.data.balances) : null;
-  const inrBalance = groupBalancesByCurrency(rows ?? [])
-    .find((balance) => balance.currency === 'INR')?.value ?? 0;
-  const balancesAvailable = rows !== null;
+  const { primaryCurrency, primaryBalance, otherCurrencies } = useMemo(
+    () => summarizeDashboardBalances(read?.data), [read?.data],
+  );
+  const hasOtherCurrencies = otherCurrencies.length > 0;
+  const detailsOpen = hasOtherCurrencies && currencyDetailsAccount === user?.id;
+  useEffect(() => {
+    if (currencyDetailsAccount && !detailsOpen) setCurrencyDetailsAccount(null);
+  }, [currencyDetailsAccount, detailsOpen]);
   const tripCount = `${trips.length} group${trips.length === 1 ? '' : 's'}`;
   const offlineView = sessionMode === 'offline' || read?.source === 'cache'
     || read?.failure === 'offline' || read?.failure === 'server';
@@ -76,17 +82,17 @@ export default function Dashboard() {
           <T variant="h3" color={colors.primaryText} style={styles.balanceMessage}>
             Loading balance…
           </T>
-        ) : !balancesAvailable ? (
+        ) : primaryBalance === null ? (
           <T variant="h3" color={colors.primaryText} style={styles.balanceMessage}>
             —
           </T>
         ) : (
           <AmountText
-            value={inrBalance}
-            currency="INR"
+            value={primaryBalance}
+            currency={primaryCurrency ?? undefined}
             currencyDisplay="code"
             variant="moneyLg"
-            signed={inrBalance > 0}
+            signed={primaryBalance > 0}
             color={colors.primaryText}
             style={styles.balanceAmount}
             testID="dash-net-balance"
@@ -95,6 +101,15 @@ export default function Dashboard() {
         <T color={colors.primaryText} style={styles.balanceSubtitle}>
           {read?.data ? tripCount : loaded ? 'Connect to refresh your groups' : 'Loading groups…'}
         </T>
+        {hasOtherCurrencies && (
+          <Pressable accessibilityRole="button" onPress={() => setCurrencyDetailsAccount(user?.id ?? null)}
+            testID="dash-more-currencies" style={({ pressed }) => [styles.moreCurrencies, pressed && styles.pressed]}>
+            <T variant="caption" color={colors.primaryText} style={styles.moreCurrenciesLabel}>
+              View more currencies
+            </T>
+            <Icon name="chevron-right" color={colors.primaryText} size={16} />
+          </Pressable>
+        )}
       </Card>
 
       <View style={[styles.actions, stackActions && styles.actionsStacked]} testID="dash-actions">
@@ -139,6 +154,14 @@ export default function Dashboard() {
           />
         ))
       )}
+      {detailsOpen && (
+        <DashboardCurrencyDetails currencies={otherCurrencies} saved={read?.source === 'cache'} refreshing={refreshing}
+          onRetry={() => void load()} onClose={() => setCurrencyDetailsAccount(null)}
+          onOpenGroup={(id) => {
+            setCurrencyDetailsAccount(null);
+            router.push(`/trip/${id}`);
+          }} />
+      )}
     </TabScreen>
   );
 }
@@ -147,6 +170,11 @@ const styles = StyleSheet.create({
   balanceAmount: { marginTop: SPACING.xs, width: '100%', minWidth: 0, textAlign: 'left' },
   balanceMessage: { marginTop: SPACING.sm },
   balanceSubtitle: { opacity: 0.8, marginTop: SPACING.xs },
+  moreCurrencies: {
+    minHeight: 44, marginTop: SPACING.xs, flexDirection: 'row', alignItems: 'center', gap: SPACING.sm,
+  },
+  moreCurrenciesLabel: { flex: 1 },
+  pressed: { opacity: 0.75 },
   actions: { flexDirection: 'row', gap: SPACING.sm },
   actionsStacked: { flexDirection: 'column' },
   actionButton: { flex: 1, minWidth: 0 },
