@@ -14,6 +14,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   deletePayment,
   editPayment,
+  getPaymentAttemptReviewOptions,
   listPaymentAttempts,
   recordPayment,
   updatePaymentAttemptRecipient,
@@ -41,12 +42,13 @@ import {
 } from '../../../src/permissions';
 import type { RoleTrip } from '../../../src/permissions';
 import UpiPaymentSheet from '../../../src/UpiPaymentSheet';
+import PaymentReviewSheet from '../../../src/PaymentReviewSheet';
 import type { Transfer } from '../../../src/settlements';
 import {
   activePaymentAttemptForDirection,
   validatePaymentAmount,
 } from '../../../src/payments';
-import type { Payment, PaymentAttempt, PaymentAttemptRecipientAction } from '../../../src/payments';
+import type { Payment, PaymentAttempt, PaymentAttemptRecipientUpdate, PaymentAttemptReviewOptions } from '../../../src/payments';
 import {
   currentSuggestedAmount,
 } from '../../../src/settlementProjection';
@@ -54,6 +56,7 @@ import type { BalanceResponse } from '../../../src/settlementProjection';
 import { formatMoney } from '../../../src/format';
 import { formatIST } from '../../../src/istTime';
 import { guardedTrip } from '../../../src/financialReview';
+import { publishFinancialChange } from '../../../src/financialRefresh';
 import ReviewedSettlementHub from '../../../src/ReviewedSettlementHub';
 import useFinancialRefresh from '../../../src/useFinancialRefresh';
 import { currencyAmountPlaceholder } from '../../../src/currencies';
@@ -74,6 +77,7 @@ type Member = {
 type Balances = BalanceResponse<Member>;
 type Trip = RoleTrip & { id: string; name: string; currency: string; members: Member[]; simplify_debts?: boolean;
   expense_settlement_activation_version?: number; financial_write_guard_version?: number };
+type CloseReviewDraft = { scope: string; attempt: PaymentAttempt; reason: string; error?: string };
 
 const attemptStatusLabel = (status: PaymentAttempt['status']) => ({
   initiated: 'Waiting for payer',
@@ -86,16 +90,20 @@ const attemptStatusLabel = (status: PaymentAttempt['status']) => ({
   voided: 'Payment removed',
 }[status]);
 
-function attemptExplanation(attempt: PaymentAttempt): string {
+function attemptExplanation(attempt: PaymentAttempt, guarded: boolean): string {
   switch (attempt.status) {
     case 'initiated':
       return 'The handoff was saved, but the payer has not reported a completed payment.';
     case 'awaiting_confirmation':
       return `The payer reported payment. ${attempt.selected_recipient_name_snapshot} must confirm receipt before the balance changes.`;
     case 'needs_review':
-      return attempt.reason === 'no_current_payable'
-        ? 'No current payable remained, so nothing was posted. The review is still open and can be retried or closed.'
-        : 'The payment was reported as not received. The review is still open for confirmation or closure.';
+      if (guarded) return 'Review this older report against the payment history.';
+      if (attempt.reason === 'no_current_payable') {
+        return 'No payment was posted. Open the review to check the current balance and recorded payments.';
+      }
+      return attempt.reason === 'recipient_reported_not_received'
+        ? 'The payment was reported as not received. The review is open for confirmation or closure.'
+        : 'The reported payment is open for review.';
     case 'settled_recipient_confirmed':
       return 'Receipt was confirmed and one linked payment was added to the ledger.';
     case 'canceled':
@@ -122,6 +130,9 @@ export default function SettleUp() {
   } = params;
   const router = useRouter();
   const { user, sessionMode } = useAuth();
+  const reviewScope = JSON.stringify([user?.id, id]);
+  const activeReviewScope = useRef<string | null>(reviewScope);
+  const reviewRequest = useRef<{ scope: string } | null>(null);
   const { colors } = useTheme();
   const toast = useToast();
   const [storedBal, setBal] = useState<Balances | null>(null);
@@ -140,14 +151,24 @@ export default function SettleUp() {
   const modalAccountId = useRef(user?.id);
   const bal = readAccountId === user?.id ? storedBal : null;
   const payments = readAccountId === user?.id ? storedPayments : null;
-  const attempts = readAccountId === user?.id ? storedAttempts : null;
+  const attempts = readAccountId === user?.id && storedTrip?.id === id ? storedAttempts : null;
   const trip = readAccountId === user?.id ? storedTrip : null;
   const read = readAccountId === user?.id ? storedRead : null;
   const pending = storedPending && storedPending.accountId === user?.id ? storedPending.rows : [];
   const pendingError = !!storedPending && storedPending.accountId === user?.id && storedPending.error;
   const paymentProtocolReady = !!storedPaymentProtocol && storedPaymentProtocol.accountId === user?.id
     && storedPaymentProtocol.version === 1;
-  const [busy, setBusy] = useState(false);
+  const [paymentBusy, setBusy] = useState(false);
+  const [reviewingScope, setReviewingScope] = useState<string | null>(null);
+  const busy = paymentBusy || reviewingScope === reviewScope;
+  const [closeDraft, setCloseDraft] = useState<CloseReviewDraft | null>(null);
+  const closeReview = closeDraft?.scope === reviewScope ? closeDraft : null;
+  const [reviewTarget, setReviewTarget] = useState<{ scope: string; attempt: PaymentAttempt } | null>(null);
+  const [reviewResult, setReviewResult] = useState<{
+    target: NonNullable<typeof reviewTarget>; options: PaymentAttemptReviewOptions | null; error: string | null;
+  } | null>(null);
+  const activeReview = reviewTarget?.scope === reviewScope ? reviewTarget : null;
+  const reviewDetails = activeReview && reviewResult?.target === activeReview ? reviewResult : null;
   const [storedLoadError, setLoadError] = useState<string | null>(null);
   const loadError = readAccountId === user?.id ? storedLoadError : null;
   const [handoff, setHandoff] = useState<
@@ -185,7 +206,30 @@ export default function SettleUp() {
     setHandoff(null);
   }, [user?.id]);
 
-  const load = useCallback(async (preferCache = false) => {
+  useEffect(() => {
+    activeReviewScope.current = reviewScope;
+    setCloseDraft(null);
+    setReviewTarget(null);
+    return () => { activeReviewScope.current = null; };
+  }, [reviewScope]);
+
+  useEffect(() => {
+    if (!activeReview || sessionMode === 'offline') return;
+    const request = new AbortController();
+    getPaymentAttemptReviewOptions(id, activeReview.attempt.id, request.signal)
+      .then(options => {
+        if (!request.signal.aborted) setReviewResult({ target: activeReview, options, error: null });
+      })
+      .catch(error => {
+        if (!request.signal.aborted) setReviewResult({ target: activeReview, options: null,
+          error: error instanceof Error ? error.message : 'Could not load payment review.' });
+      });
+    return () => request.abort();
+  }, [activeReview, id, sessionMode]);
+
+  const load = useCallback(async (
+    { preferCache = false, refreshAttempts = true }: { preferCache?: boolean; refreshAttempts?: boolean } = {},
+  ) => {
     if (!user?.id || !id) return;
     const generation = ++loadGeneration.current;
     try {
@@ -194,8 +238,7 @@ export default function SettleUp() {
         loadTripReadBundle<Trip, unknown, Balances, unknown, Payment>(
           user.id, id, preferCache,
         ),
-        preferCache ? Promise.resolve({ data: null })
-          : listPaymentAttempts(id).then((data) => ({ data })).catch(() => ({ data: null })),
+        refreshAttempts && !preferCache ? listPaymentAttempts(id).catch(() => null) : Promise.resolve(null),
         paymentCaptureActive() ? offlineStore.getPaymentProtocolVersion(user.id).catch(() => 0)
           : Promise.resolve(0),
       ]);
@@ -208,7 +251,7 @@ export default function SettleUp() {
       setStoredPending({ accountId: user.id, ...pendingResult });
       setStoredPaymentProtocol({ accountId: user.id, version: protocolVersion });
       setRead(bundle);
-      setAttempts(attemptResult.data);
+      if (refreshAttempts) setAttempts(attemptResult);
       if (bundle.data) {
         setBal(bundle.data.balances);
         setPayments(bundle.data.payments);
@@ -229,7 +272,7 @@ export default function SettleUp() {
   useFinancialRefresh(user?.id, id, load);
 
   useFocusEffect(useCallback(() => {
-    void load(sessionMode === 'offline');
+    void load({ preferCache: sessionMode === 'offline' });
     return () => { loadGeneration.current += 1; };
   }, [load, sessionMode]));
 
@@ -258,9 +301,11 @@ export default function SettleUp() {
   const history = [...(payments ?? [])].sort((a, b) =>
     (a.created_at || '') < (b.created_at || '') ? 1 : -1,
   );
-  const attemptHistory = [...(attempts ?? [])].sort((a, b) =>
-    (a.initiated_at || '') < (b.initiated_at || '') ? 1 : -1,
-  );
+  const guarded = guardedTrip(trip);
+  const attemptHistory = (attempts ?? [])
+    .filter(attempt => !attempt.settlement_intent_id
+      && (!guarded || attempt.status === 'needs_review' || attempt.status === 'closed'))
+    .sort((a, b) => (b.initiated_at || '').localeCompare(a.initiated_at || ''));
   const wholeUnit = true;
 
   const allow = (toId: string) => !!trip && !!reviewReady
@@ -271,8 +316,8 @@ export default function SettleUp() {
   const canPayViaUpi = (fromId: string) => !offlineView && !!attempts && !!trip && canInitiateUpiPayment(
     trip, fromId, user?.id, members, user?.is_super_admin === true,
   );
-  const canReviewUpi = (toId: string) => !offlineView && !!trip && canReviewUpiAttempt(
-    trip, toId, user?.id, members, user?.is_super_admin === true,
+  const canReviewUpi = (toId: string) => !offlineView && !!trip && trip.id === id && canReviewUpiAttempt(
+    trip, toId, user?.id, trip.members, user?.is_super_admin === true,
   );
 
   // ---- Async mutations (only reached AFTER the ConfirmModal guard-rail) ----
@@ -336,25 +381,58 @@ export default function SettleUp() {
 
   const reviewAttempt = async (
     attempt: PaymentAttempt,
-    action: PaymentAttemptRecipientAction,
+    update: PaymentAttemptRecipientUpdate,
   ) => {
-    if (guardedTrip(trip)) { router.push(`/trip/${id}/financial-review`); return; }
-    setBusy(true);
+    const { action } = update;
+    if (!user?.id || busy || reviewRequest.current?.scope === reviewScope
+      || attempt.settlement_intent_id || !canReviewUpi(attempt.to_member_id)
+      || (guarded && action !== 'close_review' && action !== 'link_existing_payment')
+      || (action === 'close_review' && !update.reason.trim())) return;
+
+    const request = { scope: reviewScope };
+    reviewRequest.current = request;
+    setReviewingScope(reviewScope);
+    const isCurrent = () => activeReviewScope.current === reviewScope && reviewRequest.current === request;
     try {
-      const updated = await updatePaymentAttemptRecipient(id, attempt.id, action);
-      const messages: Record<PaymentAttemptRecipientAction, string> = {
-        confirm_received: updated.status === 'settled_recipient_confirmed'
-          ? 'UPI payment confirmed and recorded'
-          : 'Payment moved to review',
-        report_not_received: 'Payment marked for review',
-        close_review: 'Payment review closed',
-      };
-      toast.show(messages[action], 'success');
-    } catch (error: any) {
-      toast.show(error?.message || 'Could not update the UPI payment', 'error');
+      const updated = await updatePaymentAttemptRecipient(id, attempt.id, update);
+      if (!isCurrent()) return;
+      setAttempts(previous => [updated, ...(previous ?? []).filter(row => row.id !== updated.id)]);
+      if (action === 'close_review') setCloseDraft(null);
+      if (updated.status !== 'needs_review') setReviewTarget(null);
+      if (action === 'confirm_received' && updated.reason === 'no_current_payable') {
+        toast.show('Checked again. There is no payable for this pair. Review the recorded payments.', 'info');
+        setReviewTarget({ scope: reviewScope, attempt: updated });
+      } else {
+        toast.show({
+          confirm_received: updated.status === 'settled_recipient_confirmed'
+            ? 'UPI payment confirmed and recorded'
+            : 'Payment moved to review',
+          report_not_received: 'Payment marked for review',
+          close_review: 'Payment review closed',
+          link_existing_payment: 'Linked to the recorded payment',
+        }[action], 'success');
+      }
+      if (guarded) {
+        loadGeneration.current += 1;
+        publishFinancialChange({ accountId: user.id, tripId: id, reason: 'mutation' });
+      } else {
+        void load({ refreshAttempts: false });
+      }
+    } catch (error: unknown) {
+      if (!isCurrent()) return;
+      const message = error instanceof Error ? error.message : 'Could not update the UPI payment';
+      if (action === 'close_review') {
+        setCloseDraft(draft => draft ? { ...draft, error: message } : draft);
+      } else {
+        toast.show(message, 'error');
+        if (activeReview) setReviewTarget({ ...activeReview });
+      }
+      void load();
     } finally {
-      await load();
-      setBusy(false);
+      if (reviewRequest.current === request) {
+        reviewRequest.current = null;
+        setReviewingScope(null);
+      }
     }
   };
 
@@ -499,23 +577,187 @@ export default function SettleUp() {
     </View>
   );
 
-  if (trip && user && guardedTrip(trip)) return <Screen edges={['left', 'right', 'bottom']} onRefresh={() => void load()}>
+  const attemptActivity = attemptHistory.length > 0 ? (
+    <View style={styles.attemptSection} testID="upi-attempts-section">
+      <T variant="h3">UPI payment activity</T>
+      {attemptHistory.map((attempt) => {
+        const sender = attempt.initiating_payer_user_id === user?.id;
+        const reviewer = canReviewUpi(attempt.to_member_id);
+        const link = attempt.review_link;
+        const settled = attempt.status === 'settled_recipient_confirmed'
+          || (!!link && attempt.review_link_state === 'current');
+        const statusColor = settled
+          ? colors.success
+          : attempt.status === 'needs_review'
+            ? colors.warning
+            : attempt.status === 'canceled' || attempt.status === 'closed'
+              || attempt.status === 'expired' || attempt.status === 'voided'
+              ? colors.textMuted
+              : colors.primary;
+        return (
+          <Card
+            key={attempt.id}
+            testID={`payment-attempt-${attempt.id}`}
+            style={[
+              styles.card,
+              attempt.id === notificationPaymentAttemptId
+                ? { borderColor: colors.primary, borderWidth: 2 }
+                : undefined,
+            ]}
+          >
+            <View style={styles.attemptHeader}>
+              <View style={styles.flex}>
+                <T variant="h4">
+                  {attempt.from_name_snapshot || nameOf(attempt.from_member_id)} pays{' '}
+                  {attempt.to_name_snapshot || nameOf(attempt.to_member_id)}
+                </T>
+                <T variant="caption" muted>{formatIST(attempt.updated_at)}</T>
+              </View>
+              <Badge
+                label={link ? (settled ? 'Already recorded' : 'Linked payment needs review')
+                  : attemptStatusLabel(attempt.status)}
+                color={statusColor}
+                icon={settled ? 'check-circle' : 'clock'}
+              />
+            </View>
+            <View style={styles.attemptAmounts}>
+              <View style={styles.flex}>
+                <T variant="caption" muted>Reported outside Splitora</T>
+                <T variant="h4">INR {attempt.inr_amount}</T>
+              </View>
+              {attempt.posted_amount != null ? (
+                <View style={styles.flex}>
+                  <T variant="caption" muted>Posted at confirmation</T>
+                  <T variant="h4">
+                    {formatMoney(attempt.posted_amount, {
+                      currency: attempt.posted_currency || currency,
+                    })}
+                  </T>
+                </View>
+              ) : null}
+            </View>
+            {link ? (
+              <View style={{ gap: SPACING.xs }}>
+                <T muted>Recorded payment · {formatMoney(Number(link.payment.amount), { currency: link.payment.currency })}
+                  {' · '}{formatIST(link.payment.created_at)}</T>
+                {attempt.review_link_state === 'changed' && <T muted>The linked ledger entry was changed or removed. The original review is in the history.</T>}
+                {attempt.review_link_state === 'unavailable' && <T muted>Refresh to check the linked ledger entry.</T>}
+                {!guarded && settled && <Button label="View in payment history" variant="ghost" size="sm"
+                  onPress={() => router.push(`/trip/${id}/settle-up?paymentId=${encodeURIComponent(link.payment.id)}`)} />}
+              </View>
+            ) : <T muted>{attemptExplanation(attempt, guarded)}</T>}
+            {attempt.transaction_reference ? (
+              <T variant="caption" muted testID={`payment-attempt-reference-${attempt.id}`}>
+                Payer-entered reference: {attempt.transaction_reference} (not bank verified)
+              </T>
+            ) : null}
+            {attempt.posted_amount != null
+              && Number(attempt.source_amount) !== attempt.posted_amount ? (
+                <T variant="caption" color={colors.warning} testID={`payment-attempt-capped-${attempt.id}`}>
+                  The ledger amount was capped to the remaining payable; the original INR amount
+                  and confirmation audit are unchanged.
+                </T>
+              ) : null}
+            {attempt.status === 'initiated' && sender ? (
+              <Button
+                label="Resume payment"
+                variant="secondary"
+                size="sm"
+                onPress={() => resumeUpiAttempt(attempt)}
+                accessibilityLabel="Resume UPI payment and report paid or not paid"
+                testID={`payment-attempt-resume-${attempt.id}`}
+              />
+            ) : null}
+            {attempt.status === 'awaiting_confirmation' && reviewer ? (
+              <View style={styles.attemptActions}>
+                <Button
+                  label="Confirm received"
+                  size="sm"
+                  loading={busy}
+                  disabled={busy}
+                  onPress={() => { void reviewAttempt(attempt, { action: 'confirm_received' }); }}
+                  testID={`payment-attempt-confirm-${attempt.id}`}
+                />
+                <Button
+                  label="Not received"
+                  variant="secondary"
+                  size="sm"
+                  disabled={busy}
+                  onPress={() => { void reviewAttempt(attempt, { action: 'report_not_received' }); }}
+                  testID={`payment-attempt-not-received-${attempt.id}`}
+                />
+              </View>
+            ) : null}
+            {attempt.status === 'needs_review' && reviewer ? (
+              <Button label="Review payment" size="sm" disabled={busy}
+                onPress={() => setReviewTarget({ scope: reviewScope, attempt })}
+                testID={`payment-attempt-review-${attempt.id}`} />
+            ) : null}
+          </Card>
+        );
+      })}
+    </View>
+  ) : null;
+
+  const paymentReviewSheet = activeReview && !closeReview && canReviewUpi(activeReview.attempt.to_member_id) ? (
+    <PaymentReviewSheet key={activeReview.attempt.id} attempt={activeReview.attempt}
+      options={reviewDetails?.options ?? null} error={reviewDetails?.error ?? null}
+      loading={!reviewDetails} busy={busy}
+      onReload={() => setReviewTarget({ ...activeReview })}
+      onUpdate={update => { void reviewAttempt(activeReview.attempt, update); }}
+      onResolve={() => setCloseDraft({ ...activeReview, reason: '' })}
+      onClose={() => setReviewTarget(null)}
+      onFinancialReview={guarded ? () => { setReviewTarget(null); router.push(`/trip/${id}/financial-review`); } : undefined}
+    />
+  ) : null;
+
+  const closeReviewDialog = closeReview ? (
+    <ConfirmModal
+      visible
+      title="Close payment review"
+      message={closeReview.error || 'Record how this payment report was resolved. Closing only updates the review history.'}
+      onRequestClose={() => { if (!busy) setCloseDraft(null); }}
+      testID="payment-attempt-close-dialog"
+      textInput={{
+        label: 'Reason (required)',
+        value: closeReview.reason,
+        editable: !busy,
+        onChangeText: reason => setCloseDraft(draft => draft ? { ...draft, reason, error: undefined } : draft),
+        testID: 'payment-attempt-close-reason',
+      }}
+      actions={[
+        { label: 'Cancel', variant: 'cancel', disabled: busy, onPress: () => setCloseDraft(null) },
+        {
+          label: 'Close review',
+          variant: 'primary',
+          disabled: busy || !closeReview.reason.trim() || !canReviewUpi(closeReview.attempt.to_member_id),
+          onPress: () => { void reviewAttempt(closeReview.attempt, { action: 'close_review', reason: closeReview.reason.trim() }); },
+          testID: 'payment-attempt-close-submit',
+        },
+      ]}
+    />
+  ) : null;
+
+  if (trip && user && guarded) return <Screen edges={['left', 'right', 'bottom']} onRefresh={() => void load()}>
     {read ? <OfflineReadStatus result={read} onRetry={load} /> : null}
     <ReviewedSettlementHub trip={{ ...trip, owner_id: trip.owner_id ?? '', admin_ids: trip.admin_ids ?? [] }} accountId={user.id} sessionMode={sessionMode} isAdmin={!!(user.is_super_admin || trip.owner_id === user.id || trip.admin_ids?.includes(user.id))}
       expenseNames={Object.fromEntries((read?.data?.expenses ?? []).map(value => { const expense = value as { id: string; description?: string; category?: string };
         return [expense.id, expense.description || expense.category || 'Expense']; }))}
-      focusIntentId={params.intentId} focusAttemptId={notificationPaymentAttemptId} onChanged={load}
+      focusIntentId={params.intentId}
+      focusAttemptId={attemptHistory.some(attempt => attempt.id === notificationPaymentAttemptId) ? undefined : notificationPaymentAttemptId}
+      onChanged={load}
       onAdminReview={() => router.push(`/trip/${id}/financial-review`)} />
     <Button label="Financial review, corrections and offsets" variant="secondary" onPress={() => router.push(`/trip/${id}/financial-review`)} testID="open-financial-review" />
+    {attemptActivity}
     {pending.length > 0 && <><T>Existing offline payment drafts need explicit online financial review. They do not confirm receipt or expense coverage.</T>
       {pending.map(item => <Button key={item.clientMutationId} label="Review existing payment draft" variant="secondary"
         onPress={() => router.push(`/trip/${id}/pending-payment?mutationId=${encodeURIComponent(item.clientMutationId)}`)} />)}</>}
+    {closeReviewDialog}
+    {paymentReviewSheet}
   </Screen>;
 
   return (
     <Screen edges={['left', 'right', 'bottom']}>
-      {guardedTrip(trip) && <Button label="Financial review, corrections and offsets" variant="secondary"
-        onPress={() => router.push(`/trip/${id}/financial-review`)} testID="open-financial-review" />}
       {read ? <OfflineReadStatus result={read} onRetry={load} /> : null}
       {!loading && bal ? (
         <Card variant="muted" testID="settlement-mode" style={{ marginBottom: SPACING.md }}>
@@ -607,130 +849,7 @@ export default function SettleUp() {
         })
       )}
 
-      {attemptHistory.length > 0 ? (
-        <View style={styles.attemptSection} testID="upi-attempts-section">
-          <T variant="h3">UPI payment activity</T>
-          {attemptHistory.map((attempt) => {
-            const sender = attempt.initiating_payer_user_id === user?.id;
-            const reviewer = canReviewUpi(attempt.to_member_id);
-            const settled = attempt.status === 'settled_recipient_confirmed';
-            const statusColor = settled
-              ? colors.success
-              : attempt.status === 'needs_review'
-                ? colors.warning
-                : attempt.status === 'canceled' || attempt.status === 'closed'
-                  || attempt.status === 'expired' || attempt.status === 'voided'
-                  ? colors.textMuted
-                  : colors.primary;
-            return (
-              <Card
-                key={attempt.id}
-                testID={`payment-attempt-${attempt.id}`}
-                style={[
-                  styles.card,
-                  attempt.id === notificationPaymentAttemptId
-                    ? { borderColor: colors.primary, borderWidth: 2 }
-                    : undefined,
-                ]}
-              >
-                <View style={styles.attemptHeader}>
-                  <View style={styles.flex}>
-                    <T variant="h4">
-                      {attempt.from_name_snapshot || nameOf(attempt.from_member_id)} pays{' '}
-                      {attempt.to_name_snapshot || nameOf(attempt.to_member_id)}
-                    </T>
-                    <T variant="caption" muted>{formatIST(attempt.updated_at)}</T>
-                  </View>
-                  <Badge
-                    label={attemptStatusLabel(attempt.status)}
-                    color={statusColor}
-                    icon={settled ? 'check-circle' : 'clock'}
-                  />
-                </View>
-                <View style={styles.attemptAmounts}>
-                  <View style={styles.flex}>
-                    <T variant="caption" muted>Reported outside Splitora</T>
-                    <T variant="h4">INR {attempt.inr_amount}</T>
-                  </View>
-                  {attempt.posted_amount != null ? (
-                    <View style={styles.flex}>
-                      <T variant="caption" muted>Posted at confirmation</T>
-                      <T variant="h4">
-                        {formatMoney(attempt.posted_amount, {
-                          currency: attempt.posted_currency || currency,
-                        })}
-                      </T>
-                    </View>
-                  ) : null}
-                </View>
-                <T muted>{attemptExplanation(attempt)}</T>
-                {attempt.transaction_reference ? (
-                  <T variant="caption" muted testID={`payment-attempt-reference-${attempt.id}`}>
-                    Payer-entered reference: {attempt.transaction_reference} (not bank verified)
-                  </T>
-                ) : null}
-                {attempt.posted_amount != null
-                  && Number(attempt.source_amount) !== attempt.posted_amount ? (
-                    <T variant="caption" color={colors.warning} testID={`payment-attempt-capped-${attempt.id}`}>
-                      The ledger amount was capped to the remaining payable; the original INR amount
-                      and confirmation audit are unchanged.
-                    </T>
-                  ) : null}
-                {attempt.status === 'initiated' && sender ? (
-                  <Button
-                    label="Resume payment"
-                    variant="secondary"
-                    size="sm"
-                    onPress={() => resumeUpiAttempt(attempt)}
-                    accessibilityLabel="Resume UPI payment and report paid or not paid"
-                    testID={`payment-attempt-resume-${attempt.id}`}
-                  />
-                ) : null}
-                {attempt.status === 'awaiting_confirmation' && reviewer ? (
-                  <View style={styles.attemptActions}>
-                    <Button
-                      label="Confirm received"
-                      size="sm"
-                      loading={busy}
-                      disabled={busy}
-                      onPress={() => { void reviewAttempt(attempt, 'confirm_received'); }}
-                      testID={`payment-attempt-confirm-${attempt.id}`}
-                    />
-                    <Button
-                      label="Not received"
-                      variant="secondary"
-                      size="sm"
-                      disabled={busy}
-                      onPress={() => { void reviewAttempt(attempt, 'report_not_received'); }}
-                      testID={`payment-attempt-not-received-${attempt.id}`}
-                    />
-                  </View>
-                ) : null}
-                {attempt.status === 'needs_review' && reviewer ? (
-                  <View style={styles.attemptActions}>
-                    <Button
-                      label="Retry confirmation"
-                      size="sm"
-                      loading={busy}
-                      disabled={busy}
-                      onPress={() => { void reviewAttempt(attempt, 'confirm_received'); }}
-                      testID={`payment-attempt-retry-${attempt.id}`}
-                    />
-                    <Button
-                      label="Close review"
-                      variant="secondary"
-                      size="sm"
-                      disabled={busy}
-                      onPress={() => { void reviewAttempt(attempt, 'close_review'); }}
-                      testID={`payment-attempt-close-${attempt.id}`}
-                    />
-                  </View>
-                ) : null}
-              </Card>
-            );
-          })}
-        </View>
-      ) : null}
+      {attemptActivity}
 
       {pending.length > 0 || history.length > 0 ? (
         <View style={styles.historySection}>
@@ -863,6 +982,8 @@ export default function SettleUp() {
           },
         ]}
       />
+      {closeReviewDialog}
+      {paymentReviewSheet}
     </Screen>
   );
 }

@@ -109,20 +109,45 @@ function fixture(items: StoredOutboxItem[] = [expense()], useBuildActivation = f
     setToken: (next: string) => { activeToken = next; }, syncMeta };
 }
 
-it.each(['expense_settlement_activation_version', 'financial_write_guard_version'])('preserves protected offline drafts without submitting when %s is present', async (marker) => {
+it.each(['expense_settlement_activation_version', 'financial_write_guard_version'])('preserves protected offline drafts when the server marks %s', async (marker) => {
   const rows = [expense(), payment(paymentId, 'trip-b')];
   const f = fixture(rows);
   const original = f.request.getMockImplementation()!;
-  f.request.mockImplementation(async (path, opts) => /^\/trips\/[^/]+$/.test(path) ? { [marker]: 2 } : original(path, opts));
+  f.request.mockImplementation(async (path, opts) => {
+    if (/^\/trips\/[^/]+$/.test(path)) return { [marker]: 2 };
+    if (path.endsWith('/payments')) throw new ApiError('Online review required', {
+      code: 'http', status: 409, detailCode: 'settlement_client_upgrade_required',
+    });
+    return original(path, opts);
+  });
   try {
     f.coordinator.setAccount('account-a'); await f.coordinator.waitForIdle();
     expect(f.post).not.toHaveBeenCalled();
+    expect(f.request).toHaveBeenCalledWith('/trips/trip-b/payments', expect.objectContaining({ body: rows[1].payload }));
     for (const row of rows) {
       expect(f.rows.get(row.clientMutationId)).toMatchObject({ state: 'needs_review', payload: row.payload,
         lastSafeErrorCode: 'settlement_client_upgrade_required', reviewContext: { onlineFinancialReviewRequired: true } });
     }
     f.coordinator.resume('account-a'); await f.coordinator.waitForIdle();
     expect(f.post).not.toHaveBeenCalled();
+  } finally { f.coordinator.setAccount(null); }
+});
+
+it('recovers a committed offline payment with the original mutation ID after the group becomes guarded', async () => {
+  const item = { ...payment(), attemptCount: 1 };
+  const f = fixture([item]);
+  const saved = { id: 'existing-payment', tripId: item.tripId };
+  f.serverPayments.set(item.clientMutationId, saved);
+  const request = f.request.getMockImplementation()!;
+  f.request.mockImplementation(async (path, opts) => path === '/trips/trip-a'
+    ? { financial_write_guard_version: 2 } : request(path, opts));
+  try {
+    f.coordinator.setAccount('account-a');
+    await f.coordinator.waitForIdle();
+    expect(f.post).toHaveBeenCalledTimes(1);
+    expect(f.post).toHaveBeenCalledWith('/trips/trip-a/payments', expect.objectContaining({ body: item.payload }));
+    expect(f.rows.get(item.clientMutationId)).toMatchObject({ state: 'synced', canonicalResourceId: saved.id });
+    expect(f.serverPayments.size).toBe(1);
   } finally { f.coordinator.setAccount(null); }
 });
 

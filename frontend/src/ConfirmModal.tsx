@@ -21,6 +21,7 @@ export type ConfirmTextInput = {
   onChangeText: (value: string) => void;
   label: string;
   placeholder?: string;
+  editable?: boolean;
   testID?: string;
 };
 
@@ -87,6 +88,7 @@ export default function ConfirmModal({
               <TextInput
                 value={textInput.value}
                 onChangeText={textInput.onChangeText}
+                editable={textInput.editable}
                 placeholder={textInput.placeholder}
                 placeholderTextColor={colors.textMuted}
                 autoCapitalize="none"

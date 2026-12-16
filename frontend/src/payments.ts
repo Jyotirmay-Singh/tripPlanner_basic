@@ -44,6 +44,7 @@ export type PaymentAttempt = {
   id: string;
   quote_id: string;
   trip_id: string;
+  settlement_intent_id?: string | null;
   from_member_id: string;
   to_member_id: string;
   initiating_payer_user_id: string;
@@ -70,6 +71,11 @@ export type PaymentAttempt = {
   handoff_method: 'copy' | 'google-pay' | 'phonepe' | 'paytm' | 'bhim';
   transaction_reference?: string | null;
   linked_payment_id?: string | null;
+  review_link?: {
+    payment: RecordedPaymentSnapshot;
+    linked_at: string;
+  };
+  review_link_state?: 'current' | 'changed' | 'unavailable';
   posted_amount?: number | null;
   posted_currency?: string | null;
   status: PaymentAttemptStatus;
@@ -93,10 +99,27 @@ export type PaymentAttemptCreate = {
 };
 
 export type PaymentAttemptSenderAction = 'report_paid' | 'cancel';
-export type PaymentAttemptRecipientAction =
-  | 'confirm_received'
-  | 'report_not_received'
-  | 'close_review';
+export type RecordedPaymentSnapshot = {
+  id: string;
+  from_member_id: string;
+  to_member_id: string;
+  amount: string;
+  currency: string;
+  created_at?: string | null;
+};
+export type PaymentReviewCandidate = RecordedPaymentSnapshot & { fingerprint: string };
+export type PaymentAttemptReviewOptions = {
+  current_payable: string;
+  currency: string;
+  can_confirm: boolean;
+  matching_payment_exists: boolean;
+  candidates: PaymentReviewCandidate[];
+};
+export type PaymentAttemptRecipientUpdate =
+  | { action: 'confirm_received'; confirm_separate_transfer?: boolean }
+  | { action: 'report_not_received' }
+  | { action: 'close_review'; reason: string }
+  | { action: 'link_existing_payment'; payment_id: string; payment_fingerprint: string };
 
 export const ACTIVE_PAYMENT_ATTEMPT_STATUSES: readonly PaymentAttemptStatus[] = [
   'initiated', 'awaiting_confirmation', 'needs_review',

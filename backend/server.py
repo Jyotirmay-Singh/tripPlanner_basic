@@ -138,6 +138,11 @@ async def lifespan(app: FastAPI):
     # Step 5 UPI handoff audit. Terminal attempts retain their snapshots; only unresolved rows carry
     # active_key, which makes the debtor-to-creditor direction unique without deleting history.
     await db.payment_attempts.create_index("id", unique=True)
+    await db.payment_attempts.create_index(
+        [("trip_id", 1), ("review_payment_root_id", 1)],
+        unique=True,
+        partialFilterExpression={"review_payment_root_id": {"$type": "string"}},
+    )
     # Report and legacy-client releases do not activate the newer settlement workflow. Preserve
     # its legacy UPI uniqueness index while that rollout is disabled; enabling it still requires
     # the separately reviewed compatibility upgrade, never an automatic startup replacement.

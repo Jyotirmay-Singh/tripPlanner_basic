@@ -6,7 +6,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 from bson.decimal128 import Decimal128
-from fastapi import BackgroundTasks, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException
+from httpx import ASGITransport, AsyncClient
 from pydantic import ValidationError
 from pymongo.errors import DuplicateKeyError
 
@@ -841,6 +842,176 @@ def test_non_receipt_can_be_retried_or_closed_without_expiry(monkeypatch):
         user={"id": "recipient-user-2"},
     ))
     assert retried["status"] == "settled_recipient_confirmed"
+
+
+def recipient_review_app(actor_id):
+    app = FastAPI()
+    app.include_router(attempt_routes.router)
+    app.dependency_overrides[attempt_routes.get_current_user] = lambda: {"id": actor_id}
+    return app
+
+
+@pytest.mark.parametrize("actor_id, guarded, can_close", [
+    ("recipient-user", False, True),
+    ("admin-user", False, True),
+    ("recipient-user-2", True, True),
+    ("admin-user", True, True),
+    ("payer-user", False, False),
+    ("payer-user", True, False),
+])
+def test_http_closing_a_review_requires_a_reason_and_preserves_the_report(actor_id, guarded, can_close, monkeypatch):
+    trip = {**TRIP, "financial_write_guard_version": 2} if guarded else TRIP
+    original = attempt("needs_review", reason="no_current_payable", source_amount="8", amount_paise=800,
+                       transaction_reference="reported-reference", expires_at=None)
+    fake_db = install_attempt_route(monkeypatch, attempts=[original], trip=trip, transfers=[])
+    endpoint = "/trips/trip-1/payment-attempts/attempt-1/recipient"
+
+    async def review():
+        transport = ASGITransport(app=recipient_review_app(actor_id))
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            if can_close:
+                for payload in [{"action": "close_review"}, {"action": "close_review", "reason": "  "}]:
+                    missing = await client.patch(endpoint, json=payload)
+                    assert missing.status_code == 422
+                    assert missing.json()["detail"]["code"] == "resolution_reason_required"
+                assert fake_db.payment_attempts.rows[0]["status"] == "needs_review"
+                if guarded:
+                    retry = await client.patch(endpoint, json={"action": "confirm_received"})
+                    assert retry.status_code == 409
+                    assert retry.json()["detail"]["code"] == "settlement_client_upgrade_required"
+
+            payload = {"action": "close_review", "reason": "Already accounted for separately"}
+            closed = await client.patch(endpoint, json=payload)
+            if not can_close:
+                assert closed.status_code == 403
+                return
+            again = await client.patch(endpoint, json=payload)
+            assert closed.status_code == again.status_code == 200
+            assert closed.json() == again.json()
+            assert closed.json()["status"] == "closed"
+
+    run(review())
+    stored = fake_db.payment_attempts.rows[0]
+    assert fake_db.payments.rows == []
+    assert stored["source_amount"] == "8"
+    assert stored["transaction_reference"] == "reported-reference"
+    if can_close:
+        assert stored["resolution_reason"] == "Already accounted for separately"
+        assert stored["review_closed_by"] == actor_id
+        assert "active_key" not in stored
+        assert attempt_routes.enqueue_notification_event.await_count == 1
+    else:
+        assert stored == original
+        assert attempt_routes.enqueue_notification_event.await_count == 0
+
+
+def test_http_retry_rechecks_a_settled_pair_and_posts_later_partial_payable_once(monkeypatch):
+    original = attempt("needs_review", reason="no_current_payable", source_amount="8", amount_paise=800,
+                       expires_at=None)
+    fake_db = install_attempt_route(monkeypatch, attempts=[original])
+    from uuid import uuid4
+    monkeypatch.setattr(attempt_routes, "gen_id", lambda: str(uuid4()))
+    monkeypatch.setattr(balance_utils, "db", fake_db)
+    monkeypatch.setattr(attempt_routes, "_compute_balances", balance_utils._compute_balances)
+
+    def expense(expense_id, amount):
+        return {"id": expense_id, "trip_id": "trip-1", "amount": amount, "paid_by_member_id": "recipient",
+                "split_member_ids": ["payer", "recipient"], "split_mode": "PER_FAMILY"}
+
+    fake_db.expenses.rows.append(expense("original-expense", 16))
+    fake_db.payments.rows.append({"id": "existing-payment", "trip_id": "trip-1", "amount": 8,
+                                  "from_member_id": "payer", "to_member_id": "recipient"})
+
+    async def retry():
+        endpoint = "/trips/trip-1/payment-attempts/attempt-1/recipient"
+        body = {"action": "confirm_received"}
+        transport = ASGITransport(app=recipient_review_app("recipient-user"))
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            zero = await client.patch(endpoint, json=body)
+            assert zero.status_code == 200
+            assert zero.json()["status"] == "needs_review"
+            assert zero.json()["reason"] == "no_current_payable"
+            assert len(fake_db.payments.rows) == 1
+
+            fake_db.expenses.rows.append(expense("later-expense", 12))
+            duplicate_warning = await client.patch(endpoint, json=body)
+            assert duplicate_warning.status_code == 409
+            assert duplicate_warning.json()["detail"]["code"] == "recorded_payment_match_review_required"
+            assert len(fake_db.payments.rows) == 1
+            body["confirm_separate_transfer"] = True
+            confirmed = await client.patch(endpoint, json=body)
+            repeated = await client.patch(endpoint, json=body)
+            assert confirmed.status_code == repeated.status_code == 200
+            assert confirmed.json()["status"] == "settled_recipient_confirmed"
+            assert confirmed.json()["posted_amount"] == 6
+            assert confirmed.json()["source_amount"] == "8"
+            assert confirmed.json() == repeated.json()
+            assert (await balance_utils._compute_balances("trip-1"))["transfers"] == []
+
+    run(retry())
+    assert len(fake_db.payments.rows) == 2
+    assert fake_db.payments.rows[-1]["payment_attempt_id"] == "attempt-1"
+
+
+@pytest.mark.parametrize("actor, guarded", [("recipient-user", False), ("admin-user", True)])
+def test_review_links_only_an_effective_exact_payment_and_keeps_evidence(actor, guarded, monkeypatch):
+    trip = {**TRIP, "financial_write_guard_version": 2, "expense_settlement_schema_version": 2} if guarded else TRIP
+    original = attempt("needs_review", reason="no_current_payable", source_amount="8", amount_paise=800,
+                       transaction_reference="fixture-reference", expires_at=None)
+    second = attempt("needs_review", id="second", source_amount="8", amount_paise=800, expires_at=None)
+    populated = install_attempt_route(monkeypatch, attempts=[original, second], trip=trip, transfers=[])
+    for name in ("expense_share_revisions", "financial_correction_events", "ledger_identity_snapshots",
+                 "reconciliation_cases"):
+        setattr(populated, name, MemoryCollection())
+    payment = {"id": "recorded", "trip_id": "trip-1", "amount": 8, "currency": "INR",
+               "from_member_id": "payer", "to_member_id": "recipient", "created_at": "2026-12-16T10:00:00Z"}
+    populated.payments.rows.extend([
+        payment, {**payment, "id": "different-amount", "amount": 7},
+        {**payment, "id": "wrong-direction", "from_member_id": "recipient", "to_member_id": "payer"},
+        {**payment, "id": "other-report", "payment_attempt_id": "other-payment-attempt"},
+        {**payment, "id": "wrong-group", "trip_id": "other-group"},
+    ])
+
+    async def review():
+        app = recipient_review_app(actor)
+        root = "/trips/trip-1/payment-attempts"
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            options = await client.get(f"{root}/attempt-1/review-options")
+            assert options.status_code == 200
+            choices = options.json()["candidates"]
+            assert [row["id"] for row in choices] == ["recorded"]
+            body = {"action": "link_existing_payment", "payment_id": "recorded", "payment_fingerprint": choices[0]["fingerprint"]}
+            payment["amount"] = 9
+            stale = await client.patch(f"{root}/attempt-1/recipient", json=body)
+            assert stale.status_code == 409
+            assert populated.payment_attempts.rows[0]["status"] == "needs_review"
+            payment["amount"] = 8
+            linked = await client.patch(f"{root}/attempt-1/recipient", json=body)
+            assert linked.status_code == 200, linked.json()
+            assert linked.json()["review_link_state"] == "current"
+            assert linked.json()["reason"] == "existing_payment_linked"
+            assert linked.json()["transaction_reference"] == "fixture-reference"
+            assert linked.json()["review_link"]["linked_by"] == actor
+            assert "active_key" not in populated.payment_attempts.rows[0]
+            replay = await client.patch(f"{root}/attempt-1/recipient", json=body)
+            assert replay.status_code == 200 and replay.json() == linked.json()
+            duplicate = await client.patch(f"{root}/second/recipient", json=body)
+            assert duplicate.status_code == 409
+            assert attempt_routes.enqueue_notification_event.await_count == 1
+            assert len(populated.payments.rows) == 5
+
+            # The report keeps its original evidence even if the effective payment is removed.
+            populated.payments.rows.remove(payment)
+            history = (await client.get(root)).json()
+            audited = next(row for row in history if row["id"] == "attempt-1")
+            assert audited["review_link_state"] == "changed"
+            assert audited["review_link"]["payment"]["id"] == "recorded"
+
+            app.dependency_overrides[attempt_routes.get_current_user] = lambda: {"id": "payer-user"}
+            assert (await client.get(f"{root}/second/review-options")).status_code == 403
+            assert (await client.patch(f"{root}/second/recipient", json=body)).status_code == 403
+
+    run(review())
 
 
 def test_expiry_soft_closes_only_due_unresolved_attempts(monkeypatch):

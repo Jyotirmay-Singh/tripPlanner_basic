@@ -35,6 +35,52 @@ async def setup_workflow(monkeypatch, database):
     await workflow.ensure_indexes(database)
 
 
+def test_competing_legacy_reviews_can_link_one_recorded_payment_in_a_guarded_group(monkeypatch):
+    from routes import payment_attempts as attempt_routes
+    from services import payment_attempts as attempt_service
+    from utils import deps
+
+    async def exercise():
+        async with isolated(monkeypatch) as (database, _, _client):
+            await setup_workflow(monkeypatch, database)
+            for module in (attempt_routes, attempt_service, deps):
+                monkeypatch.setattr(module, "db", database)
+            await database.payment_attempts.create_index(
+                [("trip_id", 1), ("review_payment_root_id", 1)],
+                unique=True, partialFilterExpression={"review_payment_root_id": {"$type": "string"}},
+            )
+            await database.payments.insert_one({"id": "manual", "trip_id": "t", "amount": 8,
+                "currency": "INR", "from_member_id": "b", "to_member_id": "a"})
+            await database.payment_attempts.insert_many([
+                {"id": key, "trip_id": "t", "from_member_id": "b", "to_member_id": "a",
+                 "amount_paise": 800, "source_amount": "8", "source_currency": "INR",
+                 "initiating_payer_user_id": "u_b", "status": "needs_review"}
+                for key in ("review-one", "review-two")
+            ])
+            app = FastAPI()
+            app.include_router(attempt_routes.router)
+            app.dependency_overrides[attempt_routes.get_current_user] = lambda: {"id": "u_a"}
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                root = "/trips/t/payment-attempts"
+                options = await client.get(f"{root}/review-one/review-options")
+                assert options.status_code == 200, options.text
+                candidate = options.json()["candidates"][0]
+                request = {"action": "link_existing_payment", "payment_id": candidate["id"],
+                           "payment_fingerprint": candidate["fingerprint"]}
+                results = await asyncio.gather(
+                    client.patch(f"{root}/review-one/recipient", json=request),
+                    client.patch(f"{root}/review-two/recipient", json=request),
+                )
+                assert sorted(result.status_code for result in results) == [200, 409]
+                success = next(result.json() for result in results if result.status_code == 200)
+                replay = await client.patch(f"{root}/{success['id']}/recipient", json=request)
+                assert replay.status_code == 200 and replay.json() == success
+                assert await database.payments.count_documents({"trip_id": "t"}) == 1
+                assert await database.payment_attempts.count_documents({"reason": "existing_payment_linked"}) == 1
+
+    asyncio.run(exercise())
+
+
 async def snapshot(database):
     return build_coverage_snapshot(await load_ledger("t", database, coverage=True))
 

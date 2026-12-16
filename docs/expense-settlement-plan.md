@@ -697,9 +697,12 @@ Family-submember DELETE verifies that the reviewed roster actually removes that 
 family. Harmless expense/payment-note/receipt contracts remain available.
 
 Old protected financial payloads return structured upgrade/correction errors. Settlement-bound old
-attempt actions require the reviewed version/hash/mutation fields. Legacy unbound attempts and
-protected join/claim/clean-stub/join-request approval are blocked: preserve their evidence and use
-reviewed `link_person` or administrative reconciliation; do not replace historical person IDs.
+attempt actions require the reviewed version/hash/mutation fields. In guarded groups, authorized
+reviewers can link a legacy unbound report in `needs_review` to an effective matching payment or
+close it with an explanation in Settle Up. Both actions preserve the original report. Use
+Financial review for ledger corrections. Use
+reviewed `link_person` or administrative reconciliation for protected join, claim, clean-stub, and
+join-request approval while preserving historical person IDs.
 Unprotected groups retain legacy behavior, including capped legacy UPI confirmation. They expose
 no expense coverage until reconciliation. The persistent guard survives disabling new starts.
 

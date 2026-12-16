@@ -632,19 +632,18 @@ is off. The app, XLSX, and PDF use the same transfers. Reports label optimized s
   payer-entered note for the involved users—**not bank verification**. The claim then waits for a
   recipient or group admin/owner to choose **Confirm received** or **Not received**. The payer cannot
   erase a reported-payment claim.
-- Accounts linked to the receiving family and accounts with permission to review group payments
-  can see the full attempt, confirm receipt, report non-receipt, retry, or close the review.
-  Unrelated members and outsiders cannot see attempt details or review it. A recipient/reviewer can
-  retry a disputed confirmation or resolve the review without posting. The server requires an
-  explanation to close a sent-payment review; older app versions may require an update for that
-  action. Only starts with no reported payment expire after 24 hours. Reported or disputed money
-  stays in review until explicitly resolved. An elapsed deadline does not mean it is safe to pay
-  again. Attempts remain in the audit list and never affect balances by themselves.
-- Confirmation recomputes the latest payable for that same direction. It posts exactly one normal
-  ledger payment for the smaller of the originally approved group amount and the current payable. If
-  the payable is now zero, the attempt moves to **Needs review** and posts nothing. The activity card
-  keeps both the actual INR amount reported outside Splitora and the capped group-currency ledger
-  amount visible.
+- The receiver, linked receiving-family accounts, and group reviewers can open **Review payment**
+  on a report marked **Needs review**. Check the amount, date, and direction of the recorded payment.
+  If it was the same transfer, select it and choose **Link recorded payment**. The report shows
+  **Already recorded** and points to the existing entry.
+- If the latest payable is positive, confirm a separate transfer only after verifying receipt.
+  Legacy confirmation records the smaller of the reported group amount and the latest payable.
+  If the payable is zero, the review shows the current result and any matching recorded payments.
+  Use **Close review** with an explanation to resolve a mistaken or otherwise resolved report.
+  Reported or disputed payments stay open until resolved. Unreported starts expire after 24 hours.
+- Older reports in guarded groups can be linked or closed from **UPI payment activity**. Use
+  **Financial review** for ledger corrections. Reports created through reviewed settlement appear
+  under **Existing payments and approvals**.
 - Only the selected UPI owner is notified when confirmation is requested; only the initiating payer
   is notified of confirmation, non-receipt, or review closure. A successful confirmation uses the
   same payer, receiver, group-currency amount, and **partly paid**/**settled** wording as a manual

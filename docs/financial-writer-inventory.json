@@ -14,6 +14,7 @@
     "journal": "Required snapshot transactions conserve complete bundles and source claims; immutable revisions/events/reversals, current authority, durable mutation receipts and trip versions. No cash is invented.",
     "correction": "Reviewed preview/proposal/action and compensation service; snapshot transactions reload authority/dependencies and commit evidence, status, mutation receipt, trip version and notification together.",
     "reconciliation": "Explicit reviewed conserving allocation of existing credit/offset; no new cash or consent inference; current admin and plan hash required.",
+    "recorded_payment_link": "Current authorized reviewer binds one legacy UPI report to an effective exact payment in a required transaction. One link per payment lineage, with a trip revision and preserved receipt evidence. No payment or allocation is created.",
     "historical_migration": "Explicit-target reviewed staging/final snapshot transaction; dry-run by default, accepted hash/actor/reason required; separate authorization for reads/index installation/application/activation.",
     "legacy_migration": "Whole-unit/income/reallocation writers reject protected trip markers. Use explicit reviewed historical or financial corrections instead.",
     "binding_invalidation": "Called within the owning financial transaction; cancel only entirely unreported work, retain reported/confirmed work, append action and outbox event.",
@@ -272,11 +273,11 @@
       "policy": "reviewed_expense"
     },
     {
-      "function": "routes/expenses.py:update_expense.standalone_write",
+      "function": "routes/expenses.py:_persist_expense_update.standalone_write",
       "policy": "reviewed_expense"
     },
     {
-      "function": "routes/expenses.py:update_expense.transactional_write",
+      "function": "routes/expenses.py:_persist_expense_update.transactional_write",
       "policy": "reviewed_expense"
     },
     {
@@ -326,6 +327,10 @@
     {
       "function": "routes/payment_attempts.py:_confirm_received_transaction.callback",
       "policy": "reviewed_money"
+    },
+    {
+      "function": "routes/payment_attempts.py:_link_recorded_payment.callback",
+      "policy": "recorded_payment_link"
     },
     {
       "function": "routes/payment_attempts.py:create_payment_attempt",

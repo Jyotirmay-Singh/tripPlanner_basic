@@ -11,6 +11,7 @@ PaymentAttemptRecipientAction = Literal[
     "confirm_received",
     "report_not_received",
     "close_review",
+    "link_existing_payment",
 ]
 
 _CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
@@ -80,4 +81,15 @@ class PaymentAttemptRecipientPatch(BaseModel):
     expected_intent_version: Optional[int] = None
     plan_hash: Optional[StrictStr] = None
     reason: Optional[StrictStr] = None
+    payment_id: Optional[StrictStr] = None
+    payment_fingerprint: Optional[StrictStr] = None
+    confirm_separate_transfer: bool = False
     action: PaymentAttemptRecipientAction
+
+    @model_validator(mode="after")
+    def _review_selection(self):
+        if self.action == "link_existing_payment":
+            _clean_identifier(self.payment_id or "", "payment_id")
+            if not re.fullmatch(r"[a-f0-9]{64}", self.payment_fingerprint or ""):
+                raise ValueError("A reviewed payment fingerprint is required")
+        return self

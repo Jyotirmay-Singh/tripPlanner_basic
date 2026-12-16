@@ -384,13 +384,16 @@ export class SyncCoordinator {
     this.controller = new AbortController();
     try {
       const encodedTrip = encodeURIComponent(item.tripId);
-      const currentTrip = await this.deps.request<{ expense_settlement_activation_version?: number; financial_write_guard_version?: number }>(
-        `/trips/${encodedTrip}`, { timeoutMs: 12000, signal: this.controller.signal, authToken: token, suppressUnauthorized: true });
-      if (!this.stillActive(item.accountId, generation) || this.controller.signal.aborted) return;
-      if (currentTrip.expense_settlement_activation_version || currentTrip.financial_write_guard_version) {
-        await this.update(item, ['sending'], { state: 'needs_review', nextRetryAt: null,
-          lastSafeErrorCode: 'settlement_client_upgrade_required', reviewContext: { onlineFinancialReviewRequired: true } });
-        return;
+      // The manual payment endpoint checks the original receipt before guarding new writes.
+      if (item.operation === 'expense_create') {
+        const currentTrip = await this.deps.request<{ expense_settlement_activation_version?: number; financial_write_guard_version?: number }>(
+          `/trips/${encodedTrip}`, { timeoutMs: 12000, signal: this.controller.signal, authToken: token, suppressUnauthorized: true });
+        if (!this.stillActive(item.accountId, generation) || this.controller.signal.aborted) return;
+        if (currentTrip.expense_settlement_activation_version || currentTrip.financial_write_guard_version) {
+          await this.update(item, ['sending'], { state: 'needs_review', nextRetryAt: null,
+            lastSafeErrorCode: 'settlement_client_upgrade_required', reviewContext: { onlineFinancialReviewRequired: true } });
+          return;
+        }
       }
       const force = item.operation === 'expense_create' && item.budgetApproved === true;
       const path = item.operation === 'expense_create'
@@ -434,6 +437,7 @@ export class SyncCoordinator {
           const code = safeCode(error);
           await this.update(item, ['sending'], { state: 'needs_review',
             lastSafeErrorCode: code, nextRetryAt: null,
+            ...(code === 'settlement_client_upgrade_required' ? { reviewContext: { onlineFinancialReviewRequired: true } } : {}),
             ...(code === 'conversion_review_needed' ? { reviewContext: null } : {}) });
           if (code === 'conversion_review_needed') this.rerun = true;
         }

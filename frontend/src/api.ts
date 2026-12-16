@@ -5,7 +5,8 @@ import type {
   Payment,
   PaymentAttempt,
   PaymentAttemptCreate,
-  PaymentAttemptRecipientAction,
+  PaymentAttemptRecipientUpdate,
+  PaymentAttemptReviewOptions,
   PaymentAttemptSenderAction,
   PaymentHandoffPreview,
   PaymentHandoffPreviewRequest,
@@ -576,11 +577,18 @@ export function updatePaymentAttemptSender(
 export function updatePaymentAttemptRecipient(
   tripId: string,
   attemptId: string,
-  action: PaymentAttemptRecipientAction,
+  body: PaymentAttemptRecipientUpdate,
 ): Promise<PaymentAttempt> {
   return api<PaymentAttempt>(
     `/trips/${encodeURIComponent(tripId)}/payment-attempts/${encodeURIComponent(attemptId)}/recipient`,
-    { method: 'PATCH', body: { action } },
+    { method: 'PATCH', body },
+  );
+}
+
+export function getPaymentAttemptReviewOptions(tripId: string, attemptId: string, signal?: AbortSignal) {
+  return api<PaymentAttemptReviewOptions>(
+    `/trips/${encodeURIComponent(tripId)}/payment-attempts/${encodeURIComponent(attemptId)}/review-options`,
+    { signal, timeoutMs: 10_000 },
   );
 }
 export function recordPayment(

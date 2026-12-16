@@ -156,6 +156,23 @@ it('binds a sync request to its account token and exposes Retry-After without gl
   unsubscribe();
 });
 
+it('includes the closing reason in the UPI recipient PATCH', async () => {
+  process.env.EXPO_PUBLIC_BACKEND_URL = 'https://api.example.test';
+  jest.resetModules();
+  const { updatePaymentAttemptRecipient } = require('../api');
+  const result = { id: 'attempt-1', status: 'closed' };
+  const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+    ok: true, status: 200, text: () => Promise.resolve(JSON.stringify(result)),
+  } as Response);
+  const update = { action: 'close_review', reason: 'Already recorded in the group' };
+
+  await expect(updatePaymentAttemptRecipient('trip-1', 'attempt-1', update)).resolves.toEqual(result);
+  expect(fetchSpy).toHaveBeenCalledWith(
+    'https://api.example.test/api/trips/trip-1/payment-attempts/attempt-1/recipient',
+    expect.objectContaining({ method: 'PATCH', body: JSON.stringify(update) }),
+  );
+});
+
 it('surfaces structured backend conversion details', async () => {
   process.env.EXPO_PUBLIC_BACKEND_URL = 'https://api.example.test';
   jest.resetModules();

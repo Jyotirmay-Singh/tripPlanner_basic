@@ -29,7 +29,7 @@ transaction and preserve the financial snapshot.
 | `PATCH .../settlements/{settlement}` | A reviewed pending transition binds the original row to the intent and keeps it as a noneffective pending alias. Financial changes to effective history require a source correction. |
 | `PATCH/DELETE .../payments/{payment}` | Note-only updates remain possible. Amount/removal accepts a path-bound source correction; original confirmed receipt remains immutable. |
 | Payment handoff preview; `POST .../payment-attempts` | Old protected starts are blocked. New sending begins through reviewed quotes/intents. |
-| `PATCH .../payment-attempts/{attempt}/sender` or `/recipient` | Settlement-bound attempts delegate with mutation/version/hash checks. Unknown legacy attempts stay guarded review evidence; their old action contract is blocked. |
+| `PATCH .../payment-attempts/{attempt}/sender` or `/recipient` | Settlement-bound attempts delegate with mutation/version/hash checks. An authorized reviewer may close a legacy review with a reason or link an effective recorded payment in a transaction. Corrections continue through Financial review. |
 | Settlement quotes/intents/leg actions/approvals | Current share, source, reservation, party, recipient revision, and approval checks. Exact reported money survives stale allocation. Offset viewing/quoting has no financial effect. |
 | Correction preview/create/action | Bind exact operation/targets/effects/hash; creator/admin uncovered change, current admin financial correction, person quorum or reasoned admin offset reversal. Reversal is a new compensation. |
 | Reconciliation preview/apply | Current admin explicitly maps retained sources or a conserving offset. No new cash; no automatic acceptance of a recommendation. |

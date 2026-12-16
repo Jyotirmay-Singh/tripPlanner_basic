@@ -184,7 +184,9 @@ function attemptStatusMessage(attempt: PaymentAttempt): string {
     case 'expired':
       return 'This unresolved attempt expired without changing the group balance.';
     case 'closed':
-      return 'The review was closed without adding a payment.';
+      return attempt.review_link
+        ? 'This report was linked to an existing ledger payment.'
+        : 'The review was closed without adding a payment.';
     case 'voided':
       return 'The linked ledger payment was removed. The original confirmation audit remains.';
     default:

@@ -12,7 +12,12 @@ from models.payment_attempt import (
     PaymentAttemptSenderPatch,
 )
 from services.exchange_rates import decimal_value
-from services.settlement_write_guard import reject_legacy_write
+from services.settlement_write_guard import activated, reject_legacy_write
+from services.coverage_allocations import _current_access
+from services.coverage_support import CoverageError
+from services.ledger_snapshot import load_ledger
+from services.payment_review import current_link_state, review_candidates
+from services.settlement_engine import SettlementLedgerError
 from services.ledger_transactions import (
     TransactionUnavailableError,
     is_retryable_transaction_error,
@@ -27,7 +32,7 @@ from services.push_notifications import classify_payment_notification, enqueue_n
 from services.money_audit import record_money_normalizations
 from services.direct_debts import settlement_mode
 from services.trip_activity import with_trip_activity
-from utils.balances import _compute_balances
+from utils.balances import _compute_balances, project_ledger_balances
 from utils.common import gen_id, now_utc
 from utils.deps import _trip_or_404, get_current_user, is_trip_admin
 from utils.members import padded_family_member_ids
@@ -110,7 +115,7 @@ def _response(document: dict) -> dict:
     result = {
         key: value
         for key, value in document.items()
-        if key not in {"_id", "active_key"}
+        if key not in {"_id", "active_key", "review_payment_root_id"}
     }
     expires_at = _aware_datetime(result.get("expires_at"))
     if expires_at is not None:
@@ -430,7 +435,132 @@ async def list_payment_attempts(trip_id: str, user=Depends(get_current_user)):
     rows = await db.payment_attempts.find(query, {"_id": 0}).sort(
         "initiated_at", -1
     ).to_list(None)
-    return [_response(row) for row in rows]
+    results = [_response(row) for row in rows]
+    if any(row.get("review_link") for row in results):
+        try:
+            ledger = await load_ledger(trip_id, db, trip=trip)
+            effective = {payment["id"]: payment for payment in ledger.payments}
+        except (CoverageError, SettlementLedgerError):
+            effective = None
+        for row in results:
+            if row.get("review_link"):
+                row["review_link_state"] = (
+                    "unavailable" if effective is None else current_link_state(row["review_link"], effective)
+                )
+    return results
+
+
+def _require_legacy_review(trip, attempt, user):
+    if not _current_access(trip, user) or not can_review_upi_attempt(trip, attempt.get("to_member_id"), user):
+        raise HTTPException(403, "You don’t have permission to review this payment.")
+    if attempt.get("settlement_intent_id"):
+        raise _error(409, "settlement_review_required", "Open this report in the reviewed settlement workflow.")
+
+
+async def _review_candidates(ledger, attempt, *, session=None):
+    matches = review_candidates(ledger, attempt)
+    if not matches:
+        return False, []
+    used = await db.payment_attempts.find({
+        "trip_id": attempt["trip_id"],
+        "review_payment_root_id": {"$in": [root for root, _ in matches]},
+    }, {"_id": 0, "review_payment_root_id": 1}, session=session).to_list(None)
+    claimed = {row["review_payment_root_id"] for row in used}
+    return True, [(root, match) for root, match in matches if root not in claimed]
+
+
+@router.get("/trips/{trip_id}/payment-attempts/{attempt_id}/review-options")
+async def get_payment_attempt_review_options(trip_id: str, attempt_id: str, user=Depends(get_current_user)):
+    trip = await _trip_or_404(trip_id, user)
+    attempt = await _attempt_or_404(trip_id, attempt_id)
+    _require_legacy_review(trip, attempt, user)
+    if attempt.get("status") != "needs_review":
+        raise _error(409, "invalid_transition", "This report changed. Refresh Settle Up.")
+    try:
+        ledger = await load_ledger(trip_id, db, trip=trip)
+        balances = project_ledger_balances(ledger, diagnostic=is_trip_admin(trip, user))
+        match_exists, matches = await _review_candidates(ledger, attempt)
+    except (CoverageError, SettlementLedgerError) as exc:
+        raise _error(409, "ledger_review_required", "Open Financial review to check this group’s ledger.") from exc
+    payable = _suggested_amount(
+        balances["transfers"], attempt["from_member_id"], attempt["to_member_id"],
+    )
+    return {
+        "current_payable": str(payable),
+        "currency": trip.get("currency", "INR"),
+        "can_confirm": payable > 0 and not activated(trip),
+        "matching_payment_exists": match_exists,
+        "candidates": [match for _, match in matches],
+    }
+
+
+async def _link_recorded_payment(trip_id, attempt_id, body, user):
+    async def callback(session):
+        trip = await db.trips.find_one({"id": trip_id}, {"_id": 0}, session=session)
+        attempt = await db.payment_attempts.find_one(
+            {"id": attempt_id, "trip_id": trip_id}, {"_id": 0}, session=session,
+        )
+        if not trip or not attempt:
+            raise HTTPException(404, "Payment attempt not found")
+        _require_legacy_review(trip, attempt, user)
+        link = attempt.get("review_link")
+        if link and link["payment"]["id"] == body.payment_id and link["payment_fingerprint"] == body.payment_fingerprint:
+            ledger = await load_ledger(trip_id, db, trip=trip, session=session)
+            effective = {payment["id"]: payment for payment in ledger.payments}
+            return {**attempt, "review_link_state": current_link_state(link, effective)}, False
+        if attempt.get("status") != "needs_review":
+            raise _error(409, "invalid_transition", "This report has already been resolved. Refresh Settle Up.")
+
+        ledger = await load_ledger(trip_id, db, trip=trip, session=session)
+        _, candidates = await _review_candidates(ledger, attempt, session=session)
+        selection = next(
+            ((root, payment) for root, payment in candidates
+             if payment["id"] == body.payment_id and payment["fingerprint"] == body.payment_fingerprint),
+            None,
+        )
+        if selection is None:
+            raise _error(409, "recorded_payment_changed", "That payment changed or has already been linked. Check the current payments.")
+        root, candidate = selection
+        timestamp = now_utc()
+        version = trip["version"] if "version" in trip else {"$exists": False}
+        guard = await db.trips.update_one(
+            {"id": trip_id, "version": version},
+            with_trip_activity({"$inc": {"version": 1}}, timestamp), session=session,
+        )
+        if not _changed(guard):
+            raise _ConcurrentLedgerChange()
+        updates = {
+            "status": "closed",
+            "reason": "existing_payment_linked",
+            "review_closed_by": user["id"],
+            "closed_at": timestamp.isoformat(),
+            "updated_at": timestamp.isoformat(),
+            "review_payment_root_id": root,
+            "review_link": {
+                "payment": {key: value for key, value in candidate.items() if key != "fingerprint"},
+                "payment_fingerprint": candidate["fingerprint"],
+                "linked_by": user["id"],
+                "linked_at": timestamp.isoformat(),
+            },
+        }
+        result = await db.payment_attempts.update_one(
+            {"id": attempt_id, "trip_id": trip_id, "status": "needs_review"},
+            {"$set": updates, "$unset": {"active_key": ""}}, session=session,
+        )
+        if not _changed(result):
+            raise _ConcurrentLedgerChange()
+        return {**attempt, **updates, "review_link_state": "current"}, True
+
+    try:
+        return await run_required_transaction(callback)
+    except TransactionUnavailableError as exc:
+        raise _error(503, "payment_review_unavailable", "Payment review is temporarily unavailable. Try again.", retryable=True) from exc
+    except (CoverageError, SettlementLedgerError) as exc:
+        raise _error(409, "ledger_review_required", "Open Financial review to check this group’s ledger.") from exc
+    except Exception as exc:
+        if isinstance(exc, (_ConcurrentLedgerChange, DuplicateKeyError)) or is_retryable_transaction_error(exc):
+            raise _error(409, "recorded_payment_changed", "This payment review changed. Refresh and try again.", retryable=True) from exc
+        raise
 
 
 @router.patch("/trips/{trip_id}/payment-attempts/{attempt_id}/sender")
@@ -526,6 +656,8 @@ async def _confirm_received_transaction(
     trip_id: str,
     attempt_id: str,
     user: dict,
+    *,
+    confirm_separate_transfer: bool = False,
 ) -> tuple[dict, Optional[str], Optional[dict]]:
     payment_id = gen_id()
 
@@ -579,6 +711,13 @@ async def _confirm_received_transaction(
                 raise _ConcurrentLedgerChange()
             attempt.update(updates)
             return attempt, "payment_attempt.not_received", None
+
+        if attempt.get("status") == "needs_review" and not confirm_separate_transfer:
+            ledger = await load_ledger(trip_id, db, trip=trip, session=session)
+            match_exists, _ = await _review_candidates(ledger, attempt, session=session)
+            if match_exists:
+                raise _error(409, "recorded_payment_match_review_required",
+                             "Review the matching payment before recording a separate transfer.")
 
         submitted_posted = posted
         posted, audit_fields = validate_new_amount(trip, posted)
@@ -691,6 +830,8 @@ async def update_payment_attempt_recipient(
     if attempt.get("settlement_intent_id"):
         from models.settlement_intent import IntentApproval
         from services import settlement_intents
+        if body.action == "link_existing_payment":
+            _require_legacy_review(trip, attempt, user)
         if body.client_mutation_id is None or body.expected_intent_version is None or not body.plan_hash:
             raise _error(428, "settlement_review_required", "Refresh this report before acting")
         contract = IntentApproval(client_mutation_id=body.client_mutation_id,
@@ -703,9 +844,19 @@ async def update_payment_attempt_recipient(
     if not can_review_upi_attempt(trip, attempt.get("to_member_id"), user):
         raise HTTPException(403, "You don’t have permission to review this payment.")
 
+    if body.action == "link_existing_payment":
+        linked, changed = await _link_recorded_payment(trip_id, attempt_id, body, user)
+        if changed:
+            await _safe_enqueue(
+                event_type="payment_attempt.review_closed", source_id=attempt_id, trip_id=trip_id,
+                actor_user_id=user["id"], recipient_user_ids_override=[linked.get("initiating_payer_user_id")],
+                background_tasks=background_tasks,
+            )
+        return _response(linked)
+
     if body.action == "confirm_received":
         confirmed, event_type, notification_metadata = await _confirm_received_transaction(
-            trip_id, attempt_id, user,
+            trip_id, attempt_id, user, confirm_separate_transfer=body.confirm_separate_transfer,
         )
         if event_type:
             await _safe_enqueue(

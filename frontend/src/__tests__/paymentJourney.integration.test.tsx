@@ -5,7 +5,7 @@ import React from 'react';
 import Renderer, { act, type ReactTestRenderer } from 'react-test-renderer';
 import { AppState, type AppStateStatus } from 'react-native';
 import { api } from '../api';
-import { completeCoverage, type ReviewedIntent } from '../financialReview';
+import { completeCoverage, financialActionLabel, type ReviewedIntent } from '../financialReview';
 import Flow, { type SettlementSelection } from '../ReviewedSettlementFlow';
 import Panel from '../ReviewedIntentPanel';
 import Hub from '../ReviewedSettlementHub';
@@ -93,8 +93,12 @@ async function panel(data: Case, id: string, who: Actor) {
       row = await api<ReviewedIntent>(`/trips/${data.trip.id}/settlement-intents/${id}`, { authToken: mockToken }); tree.update(<Panel {...props} row={row} />);
     } };
   await act(async () => { tree = Renderer.create(<Panel {...props} row={row} />); });
-  const firstAction = row.action_history?.[0]?.operation;
-  if (firstAction) await until(() => JSON.stringify(tree.toJSON()).includes(firstAction), 'authorized report history');
+  const firstAction = row.action_history?.[0];
+  if (firstAction?.operation) await until(() => {
+    const panelText = JSON.stringify(tree.toJSON());
+    return panelText.includes(financialActionLabel(firstAction.operation))
+      && (!firstAction.created_at || panelText.includes(firstAction.created_at));
+  }, 'authorized report history');
   return { tree, get row() { return row; } };
 }
 async function decide(data: Case, id: string, who: Actor, action: string, reason = '', personId?: string, legId?: string) {
