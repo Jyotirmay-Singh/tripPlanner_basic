@@ -33,7 +33,7 @@ function Inner() {
   const { user, pendingInvitePath, mobileOnboardingPending, upiOnboardingPending } = useAuth();
   const community = useCommunity();
   const router = useRouter();
-  const segments = useSegments();
+  const segments: readonly string[] = useSegments();
   const searchParams = useGlobalSearchParams<{ mode?: string | string[] }>();
   const firstSegment = segments[0] as string | undefined;
   const secondSegment = segments[1] as string | undefined;

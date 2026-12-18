@@ -15,10 +15,13 @@ import { validateTransactionReference } from './payments';
 import useReviewedRecovery from './useReviewedRecovery';
 import { publishFinancialChange } from './financialRefresh';
 
-export default function ReviewedIntentPanel({ trip, row, accountId, sessionMode, isAdmin, scope, live, expenseNames, onComplete, onAdminReview }: {
+export default function ReviewedIntentPanel({ trip, row: initialRow, accountId, sessionMode, isAdmin, scope, live, expenseNames, onComplete, onAdminReview }: {
   trip: SettlementTrip; row: ReviewedIntent; accountId: string; sessionMode: string; isAdmin: boolean;
   scope: string; live: boolean; expenseNames: Record<string, string>; onComplete: () => void | Promise<void>; onAdminReview: () => void;
 }) {
+  const [approved, setApproved] = useState<{ scope: string; row: ReviewedIntent } | null>(null);
+  const row = approved?.scope === scope && approved.row.id === initialRow.id
+    && approved.row.version > initialRow.version ? approved.row : initialRow;
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [error, setError] = useState('');
@@ -76,6 +79,8 @@ export default function ReviewedIntentPanel({ trip, row, accountId, sessionMode,
   const mayReport = (walletId: string) => isAdmin || canRecordPayment(trip, walletId, accountId,
     trip.members.map(wallet => ({ ...wallet, family_member_user_ids: wallet.family_member_user_ids ?? undefined })));
   const terminal = ['applied', 'reversed'].includes(row.allocation_status) || ['canceled', 'expired', 'rejected'].includes(row.status);
+  const receiptResolved = row.method === 'upi' && row.cash_legs.length > 0
+    && row.cash_legs.every(leg => leg.receipt_status === 'approved');
   const blocked = busy || retry || recovery.pending || !recovery.ready;
   const run = async (work: (token: string, valid: () => boolean, signal: AbortSignal) => Promise<void>) => {
     if (busyRef.current || !live) return;
@@ -117,8 +122,13 @@ export default function ReviewedIntentPanel({ trip, row, accountId, sessionMode,
   const act = (action: string, legId?: string, personId?: string, app?: UpiApp) => void run(async (token, valid, signal) => {
     const fresh = await api<ReviewedIntent>(`/trips/${trip.id}/settlement-intents/${row.id}`, { authToken: token, signal });
     if (!valid()) return;
-    if (fresh.version !== row.version || fresh.plan.plan_hash !== row.plan.plan_hash) {
+    const approveUpi = action === 'confirm_received' && row.method === 'upi';
+    if (fresh.plan.plan_hash !== row.plan.plan_hash || (!approveUpi && fresh.version !== row.version)) {
       setReview(null); await onComplete(); throw new Error('This report changed. Review the latest details before acting.');
+    }
+    if (approveUpi && fresh.cash_legs.find(leg => leg.id === legId)?.receipt_status === 'approved') {
+      setApproved({ scope, row: fresh });
+      return;
     }
     const isLeg = ['start', 'report_paid', 'cancel'].includes(action);
     const referenceCheck = validateTransactionReference(reference);
@@ -126,9 +136,9 @@ export default function ReviewedIntentPanel({ trip, row, accountId, sessionMode,
     const result = await reviewedMutation(scope, isLeg
       ? `/trips/${trip.id}/settlement-intents/${row.id}/legs/${legId}/actions`
       : `/trips/${trip.id}/settlement-intents/${row.id}/approvals`, {
-      expected_intent_version: row.version, plan_hash: row.plan.plan_hash, action: action === 'withdraw' ? 'cancel' : action,
+      expected_intent_version: fresh.version, plan_hash: fresh.plan.plan_hash, action: action === 'withdraw' ? 'cancel' : action,
       ...(isLeg ? { handoff_method: app?.id ?? 'copy', transaction_reference: action === 'report_paid' ? referenceCheck.value : null, note: reason.trim() || null }
-        : { ...(legId ? { leg_id: legId } : {}), ...(personId ? { person_id: personId } : {}), reason: reason.trim() || null }),
+        : { ...(legId ? { leg_id: legId } : {}), ...(personId ? { person_id: personId } : {}), reason: approveUpi ? null : reason.trim() || null }),
     }, token, valid, undefined, { deferRefresh: action === 'start' });
     try {
       if (!valid()) return;
@@ -142,7 +152,13 @@ export default function ReviewedIntentPanel({ trip, row, accountId, sessionMode,
         setNotice(launched.ok ? `UPI address copied for ${handoff.recipient_name}. Send exactly ${settlementMoney(handoff.inr_amount, 'INR')}. Check what happened before reporting or trying again.` : launched.message);
         if (!launched.ok) waitingForReturn.current = false;
       }
-      setReview(null); await onComplete();
+      setReview(null);
+      if (approveUpi) {
+        setApproved({ scope, row: result as ReviewedIntent });
+        void Promise.resolve(onComplete()).catch(() => {});
+      } else {
+        await onComplete();
+      }
     } finally {
       // Refresh other surfaces after the native handoff has finished, so our own start does
       // not invalidate its launch guard while app discovery/clipboard operations are pending.
@@ -160,7 +176,8 @@ export default function ReviewedIntentPanel({ trip, row, accountId, sessionMode,
   };
   return <View style={{ gap: SPACING.sm }} testID={`settlement-intent-${row.id}`}>
     <T variant="h4">{row.mode === 'offset' ? 'Offset proposed' : `${row.method.toUpperCase()} payment`}</T>
-    <T>{row.allocation_status === 'applied' ? 'Coverage applied' : row.status === 'needs_review' ? 'Needs review'
+    <T>{row.allocation_status === 'applied' ? 'Coverage applied' : row.status === 'needs_review'
+      ? receiptResolved ? 'Allocation needs review' : 'Needs review'
       : row.mode === 'offset' ? 'A proposal until approved' : 'Receipt and share approvals are separate'}</T>
     {row.mode === 'offset' && <T>No money transferred. This proposal does not reserve shares. Direct payment remains available until an offset is approved.</T>}
     {!!notice && <T accessibilityLiveRegion="polite">{notice}</T>}
@@ -169,9 +186,10 @@ export default function ReviewedIntentPanel({ trip, row, accountId, sessionMode,
     ) : null}
     {row.cash_legs.map(leg => <View key={leg.id} style={{ gap: SPACING.sm }}>
       <T>{personName(leg.actual_payer_person_id)} pays {personName(leg.actual_receiver_person_id)} {settlementMoney(leg.amount, trip.currency)}{leg.dependency ? ' · Dependent payment' : ''}</T>
-      <T>{leg.receipt_status === 'approved' ? row.allocation_status === 'applied'
+      <T>{leg.approval_outcome === 'no_balance_change' ? 'Approved · No balance change'
+        : leg.receipt_status === 'approved' ? row.allocation_status === 'applied'
         ? row.approvals.some(action => action.leg_id === leg.id && action.action === 'confirmed' && isGroupReviewer(action.actor_role)) ? 'Confirmed after review' : 'Receiver confirmed'
-        : 'Money received; expense coverage is waiting for the remaining approvals.'
+        : 'Approved · Allocation pending'
         : leg.receipt_status === 'initiated' ? 'Payment started; receipt not confirmed.'
         : leg.receipt_status === 'awaiting_review' ? 'Awaiting approval; the receiver must confirm receipt.'
         : 'Needs review; no new payment is authorized by this report.'}</T>
@@ -195,7 +213,9 @@ export default function ReviewedIntentPanel({ trip, row, accountId, sessionMode,
       {live && !terminal && !retry && ['awaiting_review', 'disputed', 'rejected'].includes(leg.receipt_status)
         && (isAdmin || (!mine.includes(leg.actual_payer_person_id) && canRecordPayment(trip, leg.to_member_id, accountId,
           trip.members.map(wallet => ({ ...wallet, family_member_user_ids: wallet.family_member_user_ids ?? undefined }))))) && <>
-        <Button label="Confirm received" disabled={blocked} onPress={() => openReview({ action: 'confirm_received', legId: leg.id, label: 'Confirm this exact receipt' })} testID={`settlement-confirm-${leg.id}`} />
+        <Button label={row.method === 'upi' ? 'Approve' : 'Confirm received'} disabled={blocked}
+          onPress={() => row.method === 'upi' ? act('confirm_received', leg.id)
+            : openReview({ action: 'confirm_received', legId: leg.id, label: 'Confirm this exact receipt' })} testID={`settlement-confirm-${leg.id}`} />
         <Button label="Not received" variant="secondary" disabled={blocked} onPress={() => openReview({ action: 'report_not_received', legId: leg.id, label: 'Report non-receipt' })} testID={`settlement-not-received-${leg.id}`} />
         <Button label="Resolve claim as not sent" variant="ghost" disabled={blocked} onPress={() => openReview({ action: 'resolve_not_sent', legId: leg.id, label: 'Resolve this claim as not sent' })} testID={`settlement-resolve-${leg.id}`} />
       </>}

@@ -77,7 +77,7 @@ def removal_blockers(ledger, removed_people, removed_wallets):
     for attempt in ledger.attempts:
         from services.payment_attempts import has_sent_evidence, MEMBER_BLOCKING_PAYMENT_ATTEMPT_STATUSES
         if (attempt.get("status") in {"initiated", "awaiting_confirmation", "needs_review"} or
-                (has_sent_evidence(attempt) and attempt.get("status") not in
+                (has_sent_evidence(attempt) and not attempt.get("approval_outcome") and attempt.get("status") not in
                  {"settled_recipient_confirmed", "voided", "canceled", "rejected", "resolved_not_sent"})) and (
                 {attempt.get("from_member_id"), attempt.get("to_member_id")} & wallets):
             raise CoverageError("financial_report_departure_blocked")

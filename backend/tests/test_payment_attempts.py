@@ -2,7 +2,7 @@ import asyncio
 from copy import deepcopy
 from datetime import timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from bson.decimal128 import Decimal128
@@ -286,15 +286,22 @@ def install_attempt_route(
         payments=MemoryCollection((), unique=("id", "payment_attempt_id")),
         expenses=MemoryCollection(),
         settlements=MemoryCollection(),
+        expense_share_revisions=MemoryCollection(),
+        financial_correction_events=MemoryCollection(),
+        ledger_identity_snapshots=MemoryCollection(),
+        reconciliation_cases=MemoryCollection(),
     )
     monkeypatch.setattr(attempt_routes, "db", fake_db)
     monkeypatch.setattr(attempt_routes, "_trip_or_404", AsyncMock(return_value=deepcopy(trip_document)))
     monkeypatch.setattr(attempt_routes, "expire_payment_attempts", AsyncMock(return_value=0))
-    monkeypatch.setattr(attempt_routes, "_compute_balances", AsyncMock(return_value={
+    monkeypatch.setattr(attempt_routes, "project_ledger_balances", Mock(return_value={
         "transfers": transfers if transfers is not None else [
             {"from_member_id": "payer", "to_member_id": "recipient", "amount": 50},
         ],
     }))
+    ledger = run(attempt_routes.load_ledger("trip-1", fake_db, trip=trip_document))
+    for row in fake_db.payment_attempts.rows:
+        row.setdefault("approval_basis", attempt_routes.approval_basis(ledger))
     ids = iter(["attempt-new", "payment-new", "unused-id"])
     monkeypatch.setattr(attempt_routes, "gen_id", lambda: next(ids))
     monkeypatch.setattr(attempt_routes, "enqueue_notification_event", AsyncMock(return_value=True))
@@ -303,6 +310,7 @@ def install_attempt_route(
         return await callback(None)
 
     monkeypatch.setattr(attempt_routes, "run_required_transaction", transaction)
+    monkeypatch.setattr(attempt_routes, "run_optional_transaction", lambda callback, _fallback: transaction(callback))
     return fake_db
 
 
@@ -448,7 +456,7 @@ def test_one_active_attempt_returns_privacy_safe_conflict_to_another_family_paye
     assert "PRIVATE-REF" not in serialized
     assert fake_db.payment_attempts.rows[0]["transaction_reference"] == "PRIVATE-REF"
     assert fake_db.payment_attempts.insert_calls == 0
-    attempt_routes._compute_balances.assert_not_awaited()
+    attempt_routes.project_ledger_balances.assert_not_called()
 
 
 def test_same_initiating_account_gets_existing_active_attempt_idempotently(monkeypatch):
@@ -468,7 +476,7 @@ def test_same_initiating_account_gets_existing_active_attempt_idempotently(monke
     assert result["upi_id_snapshot"] == "recipient@upi"
     assert result["transaction_reference"] == "MY-REF"
     assert fake_db.payment_attempts.insert_calls == 0
-    attempt_routes._compute_balances.assert_not_awaited()
+    attempt_routes.project_ledger_balances.assert_not_called()
 
 
 def test_sender_reporting_cancel_and_claim_erasure_rules(monkeypatch):
@@ -622,7 +630,7 @@ def test_unrelated_user_cannot_review_and_list_visibility_is_scoped(monkeypatch)
 @pytest.mark.parametrize("payable, expected_status, expected_posted, expected_classification", [
     (50, "settled_recipient_confirmed", 25.0, "partial"),
     (10, "settled_recipient_confirmed", 10.0, "settled"),
-    (0, "needs_review", None, None),
+    (0, "closed", None, None),
 ])
 def test_confirmation_uses_latest_payable_and_posts_once(
     payable, expected_status, expected_posted, expected_classification, monkeypatch,
@@ -646,10 +654,9 @@ def test_confirmation_uses_latest_payable_and_posts_once(
     assert result["posted_amount"] == expected_posted
     if expected_posted is None:
         assert fake_db.payments.rows == []
-        assert fake_db.trips.rows[0]["version"] == 4
-        assert "last_activity_at" not in fake_db.trips.rows[0]
-        assert result["reason"] == "no_current_payable"
-        assert "active_key" in fake_db.payment_attempts.rows[0]
+        assert fake_db.trips.rows[0]["version"] == 5
+        assert result["approval_outcome"] == "no_balance_change"
+        assert "active_key" not in fake_db.payment_attempts.rows[0]
     else:
         assert fake_db.trips.rows[0]["version"] == 5
         assert fake_db.trips.rows[0]["last_activity_at"].endswith("+00:00")
@@ -664,7 +671,7 @@ def test_confirmation_uses_latest_payable_and_posts_once(
 
     notification = attempt_routes.enqueue_notification_event.await_args.kwargs
     if expected_classification is None:
-        assert notification["event_type"] == "payment_attempt.not_received"
+        assert notification["event_type"] == "payment_attempt.confirmed"
         assert "payer_name" not in notification
         assert "recipient_name" not in notification
         assert "amount" not in notification
@@ -690,14 +697,14 @@ def test_upi_confirmation_uses_current_debt_mode(monkeypatch, enabled, mode):
     assert fake_db.payments.rows[0]["settlement_mode"] == mode
 
 
-def test_upi_pair_rerouted_after_mode_switch_requires_review(monkeypatch):
+def test_upi_pair_rerouted_after_mode_switch_approves_without_posting(monkeypatch):
     fake_db = install_attempt_route(monkeypatch, trip={**TRIP, "simplify_debts": False},
                                     attempts=[attempt("awaiting_confirmation")], transfers=[])
     result = run(attempt_routes.update_payment_attempt_recipient(
         "trip-1", "attempt-1", PaymentAttemptRecipientPatch(action="confirm_received"),
         BackgroundTasks(), user={"id": "recipient-user"},
     ))
-    assert result["status"] == "needs_review"
+    assert result["approval_outcome"] == "no_balance_change"
     assert fake_db.payments.rows == []
 
 
@@ -833,6 +840,7 @@ def test_non_receipt_can_be_retried_or_closed_without_expiry(monkeypatch):
 
     fake_db.payment_attempts.rows[:] = [attempt(
         "needs_review", reason="recipient_reported_not_received",
+        approval_basis=attempt_routes.approval_basis(run(attempt_routes.load_ledger("trip-1", fake_db))),
     )]
     retried = run(attempt_routes.update_payment_attempt_recipient(
         "trip-1",
@@ -875,10 +883,6 @@ def test_http_closing_a_review_requires_a_reason_and_preserves_the_report(actor_
                     assert missing.status_code == 422
                     assert missing.json()["detail"]["code"] == "resolution_reason_required"
                 assert fake_db.payment_attempts.rows[0]["status"] == "needs_review"
-                if guarded:
-                    retry = await client.patch(endpoint, json={"action": "confirm_received"})
-                    assert retry.status_code == 409
-                    assert retry.json()["detail"]["code"] == "settlement_client_upgrade_required"
 
             payload = {"action": "close_review", "reason": "Already accounted for separately"}
             closed = await client.patch(endpoint, json=payload)
@@ -901,56 +905,89 @@ def test_http_closing_a_review_requires_a_reason_and_preserves_the_report(actor_
         assert "active_key" not in stored
         assert attempt_routes.enqueue_notification_event.await_count == 1
     else:
-        assert stored == original
+        assert {key: value for key, value in stored.items() if key != 'approval_basis'} == original
         assert attempt_routes.enqueue_notification_event.await_count == 0
 
 
-def test_http_retry_rechecks_a_settled_pair_and_posts_later_partial_payable_once(monkeypatch):
+@pytest.mark.parametrize("actor, guarded", [
+    ("recipient-user", False), ("recipient-user-2", True), ("admin-user", True), ("payer-user", False),
+])
+def test_http_approval_finishes_zero_payable_and_never_posts_against_later_debt(monkeypatch, actor, guarded):
+    trip = {**TRIP, "financial_write_guard_version": 2} if guarded else TRIP
     original = attempt("needs_review", reason="no_current_payable", source_amount="8", amount_paise=800,
-                       expires_at=None)
+                       transaction_reference="fixture-reference", expires_at=None)
+    fake_db = install_attempt_route(monkeypatch, attempts=[original], trip=trip, transfers=[])
+    fake_db.payment_attempts.rows[0].pop("approval_basis")
+    fake_db.payments.rows.append({"id": "manual", "trip_id": "trip-1", "amount": 8, "currency": "INR",
+                                  "from_member_id": "payer", "to_member_id": "recipient"})
+
+    async def approve():
+        endpoint = "/trips/trip-1/payment-attempts/attempt-1/recipient"
+        transport = ASGITransport(app=recipient_review_app(actor))
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            first = await client.patch(endpoint, json={"action": "confirm_received"})
+            if actor == "payer-user":
+                assert first.status_code == 403
+                assert fake_db.payment_attempts.rows[0]["status"] == "needs_review"
+                return
+            assert first.status_code == 200
+            assert first.json()["status"] == "closed"
+            assert first.json()["approval_outcome"] == "no_balance_change"
+            assert first.json()["recipient_confirmed_by"] == actor
+            assert first.json()["transaction_reference"] == "fixture-reference"
+            assert first.json()["source_amount"] == "8"
+            assert "active_key" not in fake_db.payment_attempts.rows[0]
+            attempt_routes.project_ledger_balances.return_value = {
+                "transfers": [{"from_member_id": "payer", "to_member_id": "recipient", "amount": 6}],
+            }
+            repeated = await client.patch(endpoint, json={"action": "confirm_received"})
+            assert repeated.status_code == 200 and repeated.json() == first.json()
+            assert attempt_routes.enqueue_notification_event.await_count == 1
+
+    run(approve())
+    assert len(fake_db.payments.rows) == 1
+
+
+@pytest.mark.parametrize("case, outcome, added", [
+    ("separate_confirmed_credit", "partially_applied", 1),
+    ("new_expense", "no_balance_change", 0),
+    ("system_link", "already_recorded", 0),
+])
+def test_legacy_approval_uses_effective_financial_basis(monkeypatch, case, outcome, added):
+    original = attempt("needs_review", source_amount="8", amount_paise=800,
+                       transaction_reference="fixture-reference", expires_at=None)
     fake_db = install_attempt_route(monkeypatch, attempts=[original])
-    from uuid import uuid4
-    monkeypatch.setattr(attempt_routes, "gen_id", lambda: str(uuid4()))
-    monkeypatch.setattr(balance_utils, "db", fake_db)
-    monkeypatch.setattr(attempt_routes, "_compute_balances", balance_utils._compute_balances)
+    monkeypatch.setattr(attempt_routes, "project_ledger_balances", balance_utils.project_ledger_balances)
 
     def expense(expense_id, amount):
         return {"id": expense_id, "trip_id": "trip-1", "amount": amount, "paid_by_member_id": "recipient",
                 "split_member_ids": ["payer", "recipient"], "split_mode": "PER_FAMILY"}
 
-    fake_db.expenses.rows.append(expense("original-expense", 16))
-    fake_db.payments.rows.append({"id": "existing-payment", "trip_id": "trip-1", "amount": 8,
-                                  "from_member_id": "payer", "to_member_id": "recipient"})
-
-    async def retry():
-        endpoint = "/trips/trip-1/payment-attempts/attempt-1/recipient"
-        body = {"action": "confirm_received"}
-        transport = ASGITransport(app=recipient_review_app("recipient-user"))
-        async with AsyncClient(transport=transport, base_url="http://test") as client:
-            zero = await client.patch(endpoint, json=body)
-            assert zero.status_code == 200
-            assert zero.json()["status"] == "needs_review"
-            assert zero.json()["reason"] == "no_current_payable"
-            assert len(fake_db.payments.rows) == 1
-
-            fake_db.expenses.rows.append(expense("later-expense", 12))
-            duplicate_warning = await client.patch(endpoint, json=body)
-            assert duplicate_warning.status_code == 409
-            assert duplicate_warning.json()["detail"]["code"] == "recorded_payment_match_review_required"
-            assert len(fake_db.payments.rows) == 1
-            body["confirm_separate_transfer"] = True
-            confirmed = await client.patch(endpoint, json=body)
-            repeated = await client.patch(endpoint, json=body)
-            assert confirmed.status_code == repeated.status_code == 200
-            assert confirmed.json()["status"] == "settled_recipient_confirmed"
-            assert confirmed.json()["posted_amount"] == 6
-            assert confirmed.json()["source_amount"] == "8"
-            assert confirmed.json() == repeated.json()
-            assert (await balance_utils._compute_balances("trip-1"))["transfers"] == []
-
-    run(retry())
-    assert len(fake_db.payments.rows) == 2
-    assert fake_db.payments.rows[-1]["payment_attempt_id"] == "attempt-1"
+    fake_db.expenses.rows.append(expense("original", 16))
+    fake_db.payment_attempts.rows[0]["approval_basis"] = attempt_routes.approval_basis(
+        run(attempt_routes.load_ledger("trip-1", fake_db)),
+    )
+    if case == "new_expense":
+        fake_db.expenses.rows[:] = [expense("unrelated", 12)]
+    else:
+        fake_db.payments.rows.append({
+            "id": "prior", "trip_id": "trip-1", "amount": 2 if added else 8, "currency": "INR",
+            "from_member_id": "payer", "to_member_id": "recipient", "source": "upi_recipient_confirmed",
+            "payment_attempt_id": "separate-attempt" if added else "attempt-1",
+            "created_at": (now_utc() + timedelta(seconds=1)).isoformat(),
+        })
+    before = len(fake_db.payments.rows)
+    result = run(attempt_routes.update_payment_attempt_recipient(
+        "trip-1", "attempt-1", PaymentAttemptRecipientPatch(action="confirm_received"),
+        BackgroundTasks(), user={"id": "recipient-user"},
+    ))
+    assert result["approval_outcome"] == outcome
+    assert result["source_amount"] == "8"
+    assert len(fake_db.payments.rows) == before + added
+    if added:
+        assert result["posted_amount"] == 6
+    if case == "system_link":
+        assert result["linked_payment_id"] == "prior"
 
 
 @pytest.mark.parametrize("actor, guarded", [("recipient-user", False), ("admin-user", True)])

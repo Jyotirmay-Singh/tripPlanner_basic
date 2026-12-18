@@ -703,8 +703,10 @@ close it with an explanation in Settle Up. Both actions preserve the original re
 Financial review for ledger corrections. Use
 reviewed `link_person` or administrative reconciliation for protected join, claim, clean-stub, and
 join-request approval while preserving historical person IDs.
-Unprotected groups retain legacy behavior, including capped legacy UPI confirmation. They expose
-no expense coverage until reconciliation. The persistent guard survives disabling new starts.
+Unprotected groups retain the legacy ledger. UPI receipt approval applies a capped amount only
+when Splitora can identify the original obligation. It records the approval independently when
+posting is unsafe. Guarded groups retain reviewed intent and coverage rules. The persistent
+guard survives disabling new starts.
 
 The [writer inventory](financial-writer-inventory.md) and its
 [function catalog](financial-writer-inventory.json) document 177 explicit policies across routes,

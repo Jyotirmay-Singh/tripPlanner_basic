@@ -81,6 +81,46 @@ def test_competing_legacy_reviews_can_link_one_recorded_payment_in_a_guarded_gro
     asyncio.run(exercise())
 
 
+def test_concurrent_legacy_approval_resolves_zero_payable_without_duplicate_posting(monkeypatch):
+    from routes import payment_attempts as attempt_routes
+    from services import payment_attempts as attempt_service
+    from utils import deps
+
+    async def exercise():
+        async with isolated(monkeypatch) as (database, _, _client):
+            await setup_workflow(monkeypatch, database)
+            for module in (attempt_routes, attempt_service, deps):
+                monkeypatch.setattr(module, "db", database)
+            await database.payments.insert_one({"id": "manual-eight", "trip_id": "t", "amount": 8,
+                "currency": "INR", "from_member_id": "b", "to_member_id": "a"})
+            await database.payment_attempts.insert_one({
+                "id": "review-eight", "trip_id": "t", "status": "needs_review", "reason": "no_current_payable",
+                "active_key": "t:b:a", "from_member_id": "b", "to_member_id": "a",
+                "initiating_payer_user_id": "u_b", "amount_paise": 800, "source_amount": "8",
+                "source_currency": "INR", "transaction_reference": "synthetic-eight",
+            })
+            app = FastAPI()
+            app.include_router(attempt_routes.router)
+            app.dependency_overrides[attempt_routes.get_current_user] = lambda: {"id": "u_a"}
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                url = "/trips/t/payment-attempts/review-eight/recipient"
+                command = {"action": "confirm_received"}
+                first, second = await asyncio.gather(client.patch(url, json=command), client.patch(url, json=command))
+                assert first.status_code == second.status_code == 200
+                assert first.json() == second.json()
+                assert first.json()["approval_outcome"] == "no_balance_change"
+                replay = await client.patch(url, json=command)
+                assert replay.json() == first.json()
+            stored = await database.payment_attempts.find_one({"id": "review-eight"})
+            assert "active_key" not in stored and stored["transaction_reference"] == "synthetic-eight"
+            assert await database.payments.count_documents({}) == 1
+            assert await database.notification_outbox.count_documents({
+                "event_type": "payment_attempt.confirmed", "source_id": "review-eight",
+            }) == 1
+
+    asyncio.run(exercise())
+
+
 async def snapshot(database):
     return build_coverage_snapshot(await load_ledger("t", database, coverage=True))
 
@@ -318,11 +358,13 @@ def test_upi_expiry_late_report_and_no_duplicate_coverage(monkeypatch):
             first = await workflow.approve("t", replacement["id"], approval(replacement), {"id": "u_a"})
             late = await workflow.approve("t", reported["id"], approval(reported), {"id": "u_a"})
             assert first["allocation_status"] == "needs_review" and late["allocation_status"] == "needs_review"
-            assert await database.payments.count_documents({}) == 2
+            assert late["cash_legs"][0]["receipt_status"] == "approved"
+            assert late["cash_legs"][0]["approval_outcome"] == "no_balance_change"
+            assert await database.payments.count_documents({}) == 1
             assert await database.expense_coverage_events.count_documents({}) == 0
-            # Both external receipts exist; neither can masquerade as a second allocation.
+            # Both receipts remain approved; the stale UPI report creates no second cash row.
             cash_rows = await database.payments.find({}).to_list(None)
-            assert sum(row["amount"] for row in cash_rows) == 200
+            assert sum(row["amount"] for row in cash_rows) == 100
     asyncio.run(exercise())
 
 
@@ -346,7 +388,8 @@ def test_upi_recipient_changes_and_sender_authority(monkeypatch):
             received = await workflow.approve("t", intent["id"], approval(reported), {"id": "u_a"})
             assert received["allocation_status"] == "needs_review"
             assert (await database.payment_attempts.find_one({}))["upi_id_snapshot"] == "receiver@upi"
-            assert (await database.payments.find_one({}))["amount"] == 100
+            assert received["cash_legs"][0]["approval_outcome"] == "no_balance_change"
+            assert await database.payments.count_documents({}) == 0
     asyncio.run(exercise())
 
 

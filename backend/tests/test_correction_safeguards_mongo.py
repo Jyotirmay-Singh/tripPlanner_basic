@@ -52,7 +52,8 @@ def test_recipient_profile_endpoint_cancels_unsent_and_retains_reported_money_at
                 if reported:
                     current = await workflow.approve("t", intent["id"], approval(retained), {"id": "u_a"})
                     assert current["allocation_status"] == "needs_review"
-                    assert (await database.payments.find_one({}))["amount"] == 100
+                    assert current["cash_legs"][0]["approval_outcome"] == "no_balance_change"
+                    assert await database.payments.count_documents({}) == 0
                     assert (await snapshot(database)).remaining(share(await snapshot(database))["id"]) == 100 * SCALE
     asyncio.run(exercise())
 
@@ -562,7 +563,8 @@ def test_reviewed_relink_endpoint_keeps_person_identity_and_obsolete_recipient_e
                 assert denied.value.status_code == 403
                 confirmed = await workflow.approve("t", intent["id"], approval(retained), {"id": "admin"})
                 assert confirmed["allocation_status"] == "needs_review"
-                assert (await database.payments.find_one({}))["amount"] == 100
+                assert confirmed["cash_legs"][0]["approval_outcome"] == "no_balance_change"
+                assert await database.payments.count_documents({}) == 0
                 assert (await snapshot(database)).remaining(share(await snapshot(database))["id"]) == 100 * SCALE
             assert await database.expense_coverage_events.count_documents({}) == 0
     asyncio.run(exercise())

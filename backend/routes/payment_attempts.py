@@ -16,7 +16,7 @@ from services.settlement_write_guard import activated, reject_legacy_write
 from services.coverage_allocations import _current_access
 from services.coverage_support import CoverageError
 from services.ledger_snapshot import load_ledger
-from services.payment_review import current_link_state, review_candidates
+from services.payment_review import approval_basis, current_link_state, original_payable_still_identifiable, review_candidates
 from services.settlement_engine import SettlementLedgerError
 from services.ledger_transactions import (
     TransactionUnavailableError,
@@ -32,7 +32,7 @@ from services.push_notifications import classify_payment_notification, enqueue_n
 from services.money_audit import record_money_normalizations
 from services.direct_debts import settlement_mode
 from services.trip_activity import with_trip_activity
-from utils.balances import _compute_balances, project_ledger_balances
+from utils.balances import project_ledger_balances
 from utils.common import gen_id, now_utc
 from utils.deps import _trip_or_404, get_current_user, is_trip_admin
 from utils.members import padded_family_member_ids
@@ -115,8 +115,16 @@ def _response(document: dict) -> dict:
     result = {
         key: value
         for key, value in document.items()
-        if key not in {"_id", "active_key", "review_payment_root_id"}
+        if key not in {"_id", "active_key", "review_payment_root_id", "approval_basis"}
     }
+    if "approval_outcome" not in result and result.get("review_link"):
+        result["approval_outcome"] = "already_recorded"
+    if ("approval_outcome" not in result and result.get("status") == "settled_recipient_confirmed"
+            and result.get("source_amount") is not None and result.get("posted_amount") is not None):
+        result["approval_outcome"] = (
+            "partially_applied" if decimal_amount(result["source_amount"]) > decimal_amount(result["posted_amount"])
+            else "applied"
+        )
     expires_at = _aware_datetime(result.get("expires_at"))
     if expires_at is not None:
         result["expires_at"] = expires_at.isoformat()
@@ -312,7 +320,8 @@ async def create_payment_attempt(
         raise _error(409, "quote_mismatch", "The reviewed quote contains different payment details")
     inr_amount = whole_money(target_amount, label="INR amount")
 
-    balances = await _compute_balances(trip_id, diagnostic=False)
+    ledger = await load_ledger(trip_id, db, trip=trip)
+    balances = project_ledger_balances(ledger)
     payable = _suggested_amount(balances.get("transfers", []), from_member_id, to_member_id)
     current_payable_snapshot = context.get("current_payable")
     try:
@@ -357,6 +366,7 @@ async def create_payment_attempt(
         "upi_id_snapshot": recipient["upi_id"],
         "upi_updated_at_snapshot": recipient.get("upi_updated_at"),
         "source_amount": source_amount_text,
+        "approval_basis": approval_basis(ledger),
         "source_currency": currency,
         "amount_paise": inr_amount * 100,
         "currency": "INR",
@@ -656,8 +666,6 @@ async def _confirm_received_transaction(
     trip_id: str,
     attempt_id: str,
     user: dict,
-    *,
-    confirm_separate_transfer: bool = False,
 ) -> tuple[dict, Optional[str], Optional[dict]]:
     payment_id = gen_id()
 
@@ -667,61 +675,42 @@ async def _confirm_received_transaction(
         )
         if not attempt:
             raise HTTPException(404, "Payment attempt not found")
-        if attempt.get("status") == "settled_recipient_confirmed":
+        trip = await db.trips.find_one({"id": trip_id}, {"_id": 0}, session=session)
+        if not trip:
+            raise HTTPException(404, "Group not found")
+        _require_legacy_review(trip, attempt, user)
+        if (attempt.get("status") == "settled_recipient_confirmed"
+                or attempt.get("approval_outcome") or attempt.get("review_link")):
             return attempt, None, None
         if attempt.get("status") not in {"awaiting_confirmation", "needs_review"}:
             raise _error(409, "invalid_transition", "This payment is not awaiting confirmation")
 
-        trip = await db.trips.find_one({"id": trip_id}, {"_id": 0}, session=session)
-        if not trip:
-            raise HTTPException(404, "Group not found")
-        reject_legacy_write(trip)
-        if not can_review_upi_attempt(trip, attempt.get("to_member_id"), user):
-            raise HTTPException(403, "You don’t have permission to confirm this payment.")
-
-        balances = await _compute_balances(trip_id, diagnostic=is_trip_admin(trip, user), session=session)
-        payable = _suggested_amount(
-            balances.get("transfers", []),
-            attempt.get("from_member_id"),
-            attempt.get("to_member_id"),
-        )
         original = decimal_amount(attempt.get("source_amount"))
+        payable = Decimal("0")
+        existing_payment = None
+        try:
+            ledger = await load_ledger(trip_id, db, trip=trip, session=session)
+            existing_payment = next((
+                row for row in ledger.payments
+                if row.get("payment_attempt_id") == attempt_id
+                and row.get("from_member_id") == attempt["from_member_id"]
+                and row.get("to_member_id") == attempt["to_member_id"]
+                and row.get("currency", trip.get("currency", "INR")) == attempt.get("source_currency")
+            ), None)
+            if (not existing_payment and not activated(trip)
+                    and original_payable_still_identifiable(ledger, attempt)):
+                balances = project_ledger_balances(ledger, diagnostic=is_trip_admin(trip, user))
+                payable = _suggested_amount(balances["transfers"], attempt["from_member_id"], attempt["to_member_id"])
+        except (CoverageError, SettlementLedgerError):
+            # A broken projection prevents posting. It does not invalidate a receipt.
+            pass
+        except HTTPException as exc:
+            if exc.status_code != 409:
+                raise
+
         posted = min(original, payable) if payable > 0 else Decimal("0")
         timestamp = now_utc()
-
-        if posted <= 0:
-            updates = {
-                "status": "needs_review",
-                "reason": "no_current_payable",
-                "confirmation_attempted_by": user["id"],
-                "confirmation_attempted_at": timestamp.isoformat(),
-                "updated_at": timestamp.isoformat(),
-                "expires_at": None,
-            }
-            changed = await db.payment_attempts.update_one(
-                {
-                    "id": attempt_id,
-                    "trip_id": trip_id,
-                    "status": {"$in": ["awaiting_confirmation", "needs_review"]},
-                },
-                {"$set": updates},
-                session=session,
-            )
-            if not _changed(changed):
-                raise _ConcurrentLedgerChange()
-            attempt.update(updates)
-            return attempt, "payment_attempt.not_received", None
-
-        if attempt.get("status") == "needs_review" and not confirm_separate_transfer:
-            ledger = await load_ledger(trip_id, db, trip=trip, session=session)
-            match_exists, _ = await _review_candidates(ledger, attempt, session=session)
-            if match_exists:
-                raise _error(409, "recorded_payment_match_review_required",
-                             "Review the matching payment before recording a separate transfer.")
-
-        submitted_posted = posted
-        posted, audit_fields = validate_new_amount(trip, posted)
-        version = trip.get("version", 0)
+        version = trip["version"] if "version" in trip else {"$exists": False}
         guard = await db.trips.update_one(
             {"id": trip_id, "version": version},
             with_trip_activity({"$inc": {"version": 1}}, timestamp),
@@ -729,6 +718,30 @@ async def _confirm_received_transaction(
         )
         if not _changed(guard):
             raise _ConcurrentLedgerChange()
+        if posted <= 0:
+            outcome = "already_recorded" if existing_payment else "no_balance_change"
+            updates = {
+                "status": "closed",
+                "reason": "existing_payment_linked" if existing_payment else "receipt_approved_without_posting",
+                "approval_outcome": outcome,
+                "recipient_confirmed_by": user["id"],
+                "confirmed_at": timestamp.isoformat(),
+                "closed_at": timestamp.isoformat(),
+                "updated_at": timestamp.isoformat(),
+                "expires_at": None,
+                "linked_payment_id": existing_payment["id"] if existing_payment else None,
+                "posted_amount": None,
+            }
+            changed = await db.payment_attempts.update_one(
+                {"id": attempt_id, "trip_id": trip_id, "status": attempt["status"]},
+                {"$set": updates, "$unset": {"active_key": ""}}, session=session,
+            )
+            if not _changed(changed):
+                raise _ConcurrentLedgerChange()
+            return {**attempt, **updates}, "payment_attempt.confirmed", None
+
+        submitted_posted = posted
+        posted, audit_fields = validate_new_amount(trip, posted)
         payment = {
             "id": payment_id,
             "trip_id": trip_id,
@@ -757,12 +770,14 @@ async def _confirm_received_transaction(
         updates = {
             "status": "settled_recipient_confirmed",
             "reason": "recipient_confirmed",
+            "approval_outcome": "partially_applied" if posted < original else "applied",
             "recipient_confirmed_by": user["id"],
             "confirmed_at": timestamp.isoformat(),
             "updated_at": timestamp.isoformat(),
             "linked_payment_id": payment_id,
             "posted_amount": _ledger_number(posted, audit_fields),
             "posted_currency": trip.get("currency", "INR"),
+            "expires_at": None,
         }
         changed = await db.payment_attempts.update_one(
             {
@@ -856,7 +871,7 @@ async def update_payment_attempt_recipient(
 
     if body.action == "confirm_received":
         confirmed, event_type, notification_metadata = await _confirm_received_transaction(
-            trip_id, attempt_id, user, confirm_separate_transfer=body.confirm_separate_transfer,
+            trip_id, attempt_id, user,
         )
         if event_type:
             await _safe_enqueue(

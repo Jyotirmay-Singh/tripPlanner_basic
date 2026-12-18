@@ -335,6 +335,17 @@ def _pending(snapshot):
         plan = intent.get("plan") or {}
         lines = (plan.get("allocation_lines") or []) if isinstance(plan, dict) else []
         selected = {line.get("share_id") for line in lines if isinstance(line, dict)} & set(snapshot.shares)
+        legs = intent.get("cash_legs") or []
+        if legs and all(
+            leg.get("approval_outcome") == "no_balance_change" and not leg.get("source_id")
+            for leg in legs
+        ):
+            snapshot.pending_reports.append({
+                "id": intent["id"], "kind": "intent", "status": "needs_review",
+                "share_ids": sorted(selected), "attributed": False,
+                "review_reason": "receipt_approved_without_posting",
+            })
+            continue
         retired_expenses = {revision["expense_id"] for revision in snapshot.historical_revisions
                             if revision["id"] in {line.get("revision_id") for line in lines}}
         selected |= {row["id"] for row in snapshot.shares.values() if row["expense_id"] in retired_expenses}

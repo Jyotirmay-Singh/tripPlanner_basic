@@ -148,7 +148,7 @@ def public_intent(intent):
     ) if key in action} for action in intent.get("approvals", [])],
     "cash_legs": [{key: deepcopy(leg.get(key)) for key in (
         "id", "from_member_id", "to_member_id", "amount", "dependency", "receipt_status", "source_id",
-        "payment_attempt_id", "actual_payer_person_id", "actual_receiver_person_id",
+        "payment_attempt_id", "actual_payer_person_id", "actual_receiver_person_id", "approval_outcome",
     )} for leg in intent["cash_legs"]]}
 
 
@@ -781,21 +781,32 @@ async def approve(trip_id, intent_id, body, user):
                 if issue:
                     intent.update(status="needs_review", allocation_status="needs_review")
                     intent["review_reasons"] = sorted(set(intent["review_reasons"] + [issue]))
-                payment_id = stable_id("settlement-cash", intent_id, leg["id"])
-                payment = {"id": payment_id, "trip_id": trip_id, "from_member_id": leg["from_member_id"],
-                    "to_member_id": leg["to_member_id"], "amount": whole_units(leg["amount"]) // SCALE,
-                    "currency": intent["currency"], "created_at": at, "recorded_by": actor["id"],
-                    "source": "expense_receipt_confirmed", "payment_attempt_id": leg["payment_attempt_id"],
-                    "settlement_intent_id": intent_id, "settlement_leg_id": leg["id"],
-                    "actual_payer_person_id": leg["actual_payer_person_id"], "actual_receiver_person_id": leg["actual_receiver_person_id"],
-                    "money_policy_version": "whole_unit_v1"}
-                await db.payments.insert_one(payment, session=session)
-                leg.update(receipt_status="approved", source_id=f"payments:{payment_id}")
-                await db.payment_attempts.update_one({"id": leg["payment_attempt_id"]}, {"$set": {
-                    "status": "settled_recipient_confirmed", "linked_payment_id": payment_id,
-                    "recipient_confirmed_by": actor["id"], "confirmed_at": at,
-                    "posted_amount": payment["amount"], "posted_currency": intent["currency"], "expires_at": None},
-                    "$unset": {"active_key": ""}}, session=session)
+                without_posting = intent["method"] == "upi" and (
+                    intent["allocation_status"] == "needs_review"
+                )
+                confirmation = {
+                    "recipient_confirmed_by": actor["id"], "confirmed_at": at, "updated_at": at,
+                    "posted_currency": intent["currency"], "expires_at": None,
+                }
+                if without_posting:
+                    leg.update(receipt_status="approved", approval_outcome="no_balance_change")
+                    confirmation.update(status="closed", closed_at=at, reason="receipt_approved_without_posting",
+                        approval_outcome="no_balance_change", linked_payment_id=None, posted_amount=None)
+                else:
+                    payment_id = stable_id("settlement-cash", intent_id, leg["id"])
+                    payment = {"id": payment_id, "trip_id": trip_id, "from_member_id": leg["from_member_id"],
+                        "to_member_id": leg["to_member_id"], "amount": whole_units(leg["amount"]) // SCALE,
+                        "currency": intent["currency"], "created_at": at, "recorded_by": actor["id"],
+                        "source": "expense_receipt_confirmed", "payment_attempt_id": leg["payment_attempt_id"],
+                        "settlement_intent_id": intent_id, "settlement_leg_id": leg["id"],
+                        "actual_payer_person_id": leg["actual_payer_person_id"], "actual_receiver_person_id": leg["actual_receiver_person_id"],
+                        "money_policy_version": "whole_unit_v1"}
+                    await db.payments.insert_one(payment, session=session)
+                    leg.update(receipt_status="approved", source_id=f"payments:{payment_id}", approval_outcome="applied")
+                    confirmation.update(status="settled_recipient_confirmed", approval_outcome="applied",
+                        linked_payment_id=payment_id, posted_amount=payment["amount"])
+                await db.payment_attempts.update_one({"id": leg["payment_attempt_id"]},
+                    {"$set": confirmation, "$unset": {"active_key": ""}}, session=session)
                 evidence.update(scope="receipt", leg_id=leg["id"], action="confirmed")
                 event = "approved"
             elif body.action == "consent":

@@ -40,6 +40,8 @@ export type PaymentAttemptStatus =
   | 'expired'
   | 'voided';
 
+export type PaymentApprovalOutcome = 'applied' | 'partially_applied' | 'already_recorded' | 'no_balance_change';
+
 export type PaymentAttempt = {
   id: string;
   quote_id: string;
@@ -79,11 +81,13 @@ export type PaymentAttempt = {
   posted_amount?: number | null;
   posted_currency?: string | null;
   status: PaymentAttemptStatus;
+  approval_outcome?: PaymentApprovalOutcome;
   reason?: string | null;
   initiated_at: string;
   awaiting_confirmation_at?: string | null;
   not_received_at?: string | null;
   confirmed_at?: string | null;
+  recipient_confirmed_by?: string | null;
   canceled_at?: string | null;
   closed_at?: string | null;
   expired_at?: string | null;

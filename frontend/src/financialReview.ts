@@ -64,7 +64,8 @@ export type ReviewedIntent = { id: string; method: string; mode: string; version
   created_at?: string; expires_at?: string;
   plan: { plan_hash: string; required_person_ids: string[]; allocation_lines?: CoverageLine[] };
   cash_legs: { id: string; from_member_id: string; to_member_id: string; amount: string; receipt_status: string;
-    source_id?: string; payment_attempt_id?: string; dependency?: boolean; actual_payer_person_id: string; actual_receiver_person_id: string }[];
+    approval_outcome?: import('./payments').PaymentApprovalOutcome | null; source_id?: string;
+    payment_attempt_id?: string; dependency?: boolean; actual_payer_person_id: string; actual_receiver_person_id: string }[];
   approvals: { person_id?: string; action: string; scope?: string; leg_id?: string; created_at?: string; actor_role?: string }[];
   review_context?: { share_id: string; revision_id?: string; expense_id?: string; expense_description?: string;
     category?: string; date?: string; person_id?: string; person_name?: string; original_share?: string; amount: string; kind: string }[];
@@ -100,6 +101,7 @@ export function financialReviewReasonLabel(reason: string): string {
     case 'history_admin_review_required': return 'Historical payment records need financial review';
     case 'historical_identity_admin_review_required': return 'A historical member record needs financial review';
     case 'reasoned_admin_action_required': return 'Permission and a review reason are required';
+    case 'receipt_approved_without_posting': return 'Payment approved with no balance change';
     default: return reason.replaceAll('_', ' ');
   }
 }

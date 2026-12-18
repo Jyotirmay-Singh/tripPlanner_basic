@@ -185,13 +185,6 @@ const hosts = (renderer: any, testID: string) => (
 const interactive = (renderer: any, testID: string) => (
   renderer.root.find((item: any) => item.props?.testID === testID && typeof item.props.onPress === 'function')
 );
-const closeDialog = (renderer: any) => hosts(renderer, 'payment-attempt-close-dialog')[0];
-const submitClose = (renderer: any) => closeDialog(renderer).props.actions.find(
-  (action: { testID?: string }) => action.testID === 'payment-attempt-close-submit',
-);
-const openReview = (renderer: any) => act(async () => {
-  interactive(renderer, 'payment-attempt-review-attempt-1').props.onPress();
-});
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -455,165 +448,71 @@ it('shows recipient confirmation and non-receipt actions', async () => {
   );
 });
 
-it.each(['recipient-user', 'admin-user'])('requires a closing reason from %s and updates the activity card', async viewerId => {
-  const needsReview = attempt({
-    status: 'needs_review', reason: 'no_current_payable', inr_amount: '8',
-  });
-  mockUpdateAttemptRecipient.mockResolvedValue({ ...needsReview, status: 'closed' });
-  const renderer = await mountAs(
-    { id: viewerId, is_super_admin: false },
-    { attempts: [needsReview] },
-  );
-
-  expect(hosts(renderer, 'payment-attempt-review-attempt-1')).toHaveLength(1);
-  await openReview(renderer);
-  expect(hosts(renderer, 'payment-review-confirm')).toHaveLength(0);
-  act(() => interactive(renderer, 'payment-review-close').props.onPress());
-  expect(submitClose(renderer).disabled).toBe(true);
-  act(() => closeDialog(renderer).props.textInput.onChangeText('   '));
-  expect(submitClose(renderer).disabled).toBe(true);
-  act(() => submitClose(renderer).onPress());
-  expect(mockUpdateAttemptRecipient).not.toHaveBeenCalled();
-
-  act(() => closeDialog(renderer).props.textInput.onChangeText('  Already recorded separately  '));
-  expect(submitClose(renderer).disabled).toBe(false);
-  await act(async () => {
-    submitClose(renderer).onPress();
-    submitClose(renderer).onPress();
-  });
+it.each(['recipient-user', 'admin-user'])('approves the ₹8 report once for %s without a balance change', async viewerId => {
+  const needsReview = attempt({ status: 'needs_review', reason: 'no_current_payable', inr_amount: '8' });
+  mockUpdateAttemptRecipient.mockResolvedValue({ ...needsReview, status: 'closed', approval_outcome: 'no_balance_change' });
+  const renderer = await mountAs({ id: viewerId, is_super_admin: false }, { attempts: [needsReview] });
+  const approve = interactive(renderer, 'payment-attempt-confirm-attempt-1');
+  const previousRead = mockApi.getMockImplementation()!;
+  let finishRefresh!: (value: typeof balance) => void;
+  const balanceRefresh = new Promise<typeof balance>(resolve => { finishRefresh = resolve; });
+  mockApi.mockImplementation((path: string) => path.endsWith('/balances') ? balanceRefresh : previousRead(path));
+  await act(async () => { approve.props.onPress(); approve.props.onPress(); });
   expect(mockUpdateAttemptRecipient).toHaveBeenCalledTimes(1);
-  expect(mockUpdateAttemptRecipient).toHaveBeenCalledWith(
-    'trip-1', 'attempt-1', { action: 'close_review', reason: 'Already recorded separately' },
-  );
-  expect(closeDialog(renderer)).toBeUndefined();
-  expect(hosts(renderer, 'payment-attempt-review-attempt-1')).toHaveLength(0);
-  expect(renderer.root.findAllByType('T').map((item: any) => item.props.children)).toContain('Review closed');
+  expect(mockUpdateAttemptRecipient).toHaveBeenCalledWith('trip-1', 'attempt-1', { action: 'confirm_received' });
+  expect(mockGetReviewOptions).not.toHaveBeenCalled();
+  expect(hosts(renderer, 'payment-attempt-confirm-attempt-1')).toHaveLength(0);
+  expect(renderer.root.findAllByType('T').map((item: any) => item.props.children)).toContain('Approved · No balance change');
+  await act(async () => { finishRefresh(balance); });
 });
 
-it('keeps the reason available to resubmit after a failed close request', async () => {
+it('keeps approval available after an interrupted request', async () => {
   const needsReview = attempt({ status: 'needs_review', reason: 'no_current_payable' });
   mockUpdateAttemptRecipient.mockRejectedValueOnce(new Error('Connection interrupted'))
-    .mockResolvedValueOnce({ ...needsReview, status: 'closed' });
+    .mockResolvedValueOnce({ ...needsReview, status: 'closed', approval_outcome: 'no_balance_change' });
   const renderer = await mountAs({ id: 'recipient-user', is_super_admin: false }, { attempts: [needsReview] });
-
-  await openReview(renderer);
-  act(() => interactive(renderer, 'payment-review-close').props.onPress());
-  act(() => closeDialog(renderer).props.textInput.onChangeText('Already recorded separately'));
-  await act(async () => { submitClose(renderer).onPress(); });
-  expect(closeDialog(renderer).props.message).toBe('Connection interrupted');
-  expect(closeDialog(renderer).props.textInput.value).toBe('Already recorded separately');
-  expect(submitClose(renderer).disabled).toBe(false);
-
-  await act(async () => { submitClose(renderer).onPress(); });
-  expect(mockUpdateAttemptRecipient).toHaveBeenLastCalledWith(
-    'trip-1', 'attempt-1', { action: 'close_review', reason: 'Already recorded separately' },
-  );
-  expect(closeDialog(renderer)).toBeUndefined();
+  await act(async () => { interactive(renderer, 'payment-attempt-confirm-attempt-1').props.onPress(); });
+  expect(mockToast).toHaveBeenCalledWith('Connection interrupted', 'error');
+  await act(async () => { interactive(renderer, 'payment-attempt-confirm-attempt-1').props.onPress(); });
+  expect(mockUpdateAttemptRecipient).toHaveBeenCalledTimes(2);
+  expect(hosts(renderer, 'payment-attempt-confirm-attempt-1')).toHaveLength(0);
 });
 
-it('refreshes review options when confirmation finds the payable has gone to zero', async () => {
-  const needsReview = attempt({ status: 'needs_review', reason: 'no_current_payable', inr_amount: '8' });
-  const squareBalance = { ...balance, net: { payer: 0, recipient: 0, 'admin-member': 0 }, transfers: [] };
-  mockUpdateAttemptRecipient.mockResolvedValue(needsReview);
-  mockGetReviewOptions.mockResolvedValueOnce({
-    current_payable: '2', currency: 'INR', can_confirm: true, matching_payment_exists: false, candidates: [],
-  });
-  const renderer = await mountAs(
-    { id: 'recipient-user', is_super_admin: false },
-    { attempts: [needsReview], balances: squareBalance },
-  );
-  const previousRead = mockApi.getMockImplementation()!;
-  let finishRefresh!: (value: typeof squareBalance) => void;
-  const balanceRefresh = new Promise<typeof squareBalance>(resolve => { finishRefresh = resolve; });
-  mockApi.mockImplementation((path: string) => path.endsWith('/balances') ? balanceRefresh : previousRead(path));
-
-  await openReview(renderer);
-  await act(async () => { interactive(renderer, 'payment-review-confirm').props.onPress(); });
-  expect(mockUpdateAttemptRecipient).toHaveBeenCalledWith('trip-1', 'attempt-1', { action: 'confirm_received' });
-  expect(mockToast).toHaveBeenCalledWith(expect.stringContaining('no payable'), 'info');
-  expect(hosts(renderer, 'payment-review-confirm')).toHaveLength(0);
-  expect(interactive(renderer, 'payment-review-close').props.disabled).toBe(false);
-  await act(async () => { finishRefresh(squareBalance); });
-});
-
-it('keeps older reviews accessible in a guarded group and hands intent-linked reports to the reviewed workflow', async () => {
-  const legacy = attempt({ status: 'needs_review', reason: 'no_current_payable' });
+it('supports older approvals in guarded groups and leaves intent-linked reports in the reviewed workflow', async () => {
+  const legacy = attempt({ status: 'awaiting_confirmation' });
   const linked = attempt({ id: 'bound', status: 'needs_review', settlement_intent_id: 'intent-1' });
   mockAttemptId = 'attempt-1';
-  mockUpdateAttemptRecipient.mockResolvedValue({ ...legacy, status: 'closed' });
+  mockUpdateAttemptRecipient.mockResolvedValue({ ...legacy, status: 'closed', approval_outcome: 'no_balance_change' });
   const renderer = await mountAs({ id: 'admin-user', is_super_admin: false }, {
     attempts: [legacy, linked], trip: { ...trip, financial_write_guard_version: 2 },
   });
-
   expect(hosts(renderer, 'payment-attempt-attempt-1')).toHaveLength(1);
   expect(hosts(renderer, 'payment-attempt-bound')).toHaveLength(0);
-  expect(hosts(renderer, 'payment-attempt-review-attempt-1')).toHaveLength(1);
   expect(renderer.root.findByType('ReviewedSettlementHub').props.focusAttemptId).toBeUndefined();
-  act(() => interactive(renderer, 'open-financial-review').props.onPress());
-  expect(mockRouterPush).toHaveBeenCalledWith('/trip/trip-1/financial-review');
-
-  await openReview(renderer);
-  act(() => interactive(renderer, 'payment-review-close').props.onPress());
-  act(() => closeDialog(renderer).props.textInput.onChangeText('Already accounted for'));
-  await act(async () => { submitClose(renderer).onPress(); });
-  expect(mockUpdateAttemptRecipient).toHaveBeenCalledWith(
-    'trip-1', 'attempt-1', { action: 'close_review', reason: 'Already accounted for' },
-  );
-  expect(hosts(renderer, 'payment-attempt-review-attempt-1')).toHaveLength(0);
-
+  await act(async () => { interactive(renderer, 'payment-attempt-confirm-attempt-1').props.onPress(); });
+  expect(mockUpdateAttemptRecipient).toHaveBeenCalledWith('trip-1', 'attempt-1', { action: 'confirm_received' });
+  expect(hosts(renderer, 'payment-attempt-confirm-attempt-1')).toHaveLength(0);
   mockAttemptId = 'bound';
   act(() => renderer.update(<SettleUp />));
   expect(renderer.root.findByType('ReviewedSettlementHub').props.focusAttemptId).toBe('bound');
 });
 
-it('shows the payer the reported attempt with receiver controls reserved for reviewers', async () => {
+it('shows the reported attempt to the payer without approval controls', async () => {
   const renderer = await mountAs({ id: 'payer-user', is_super_admin: false }, {
     attempts: [attempt({ status: 'needs_review', reason: 'no_current_payable' })],
   });
-
   expect(hosts(renderer, 'payment-attempt-attempt-1')).toHaveLength(1);
-  expect(hosts(renderer, 'payment-attempt-review-attempt-1')).toHaveLength(0);
+  expect(hosts(renderer, 'payment-attempt-confirm-attempt-1')).toHaveLength(0);
 });
 
-it.each([false, true])('links the selected recorded payment with guarded = %s', async guarded => {
+it('shows that the existing transfer was linked automatically', async () => {
   const report = attempt({ status: 'needs_review', reason: 'no_current_payable', inr_amount: '8' });
-  const candidate = { id: 'payment-1', fingerprint: 'a'.repeat(64), from_member_id: 'payer',
-    to_member_id: 'recipient', amount: '8', currency: 'INR', created_at: '2026-12-16T11:00:00Z' };
-  mockGetReviewOptions.mockResolvedValue({
-    current_payable: '0', currency: 'INR', can_confirm: false, matching_payment_exists: true, candidates: [candidate],
-  });
-  mockUpdateAttemptRecipient.mockResolvedValue({ ...report, status: 'closed', reason: 'existing_payment_linked',
-    review_link: { payment: candidate }, review_link_state: 'current' });
-  const renderer = await mountAs({ id: guarded ? 'admin-user' : 'recipient-user', is_super_admin: false }, {
-    attempts: [report], trip: { ...trip, financial_write_guard_version: guarded ? 2 : undefined },
-  });
-
-  await openReview(renderer);
-  expect(mockGetReviewOptions).toHaveBeenCalledWith('trip-1', 'attempt-1', expect.anything());
-  expect(interactive(renderer, 'payment-review-link').props.disabled).toBe(true);
-  act(() => interactive(renderer, 'payment-review-candidate-payment-1').props.onPress());
-  await act(async () => interactive(renderer, 'payment-review-link').props.onPress());
-  expect(mockUpdateAttemptRecipient).toHaveBeenCalledWith('trip-1', 'attempt-1', {
-    action: 'link_existing_payment', payment_id: candidate.id, payment_fingerprint: candidate.fingerprint,
-  });
-  expect(renderer.root.findAllByType('T').map((item: any) => item.props.children)).toContain('Already recorded');
-  expect(hosts(renderer, 'payment-review-sheet')).toHaveLength(0);
-});
-
-it('requires an explicit separate-transfer decision when a match exists and a payable remains', async () => {
-  const report = attempt({ status: 'needs_review', reason: 'no_current_payable' });
-  mockGetReviewOptions.mockResolvedValue({
-    current_payable: '5', currency: 'INR', can_confirm: true, matching_payment_exists: true, candidates: [],
-  });
-  mockUpdateAttemptRecipient.mockResolvedValue({ ...report, status: 'settled_recipient_confirmed' });
+  mockUpdateAttemptRecipient.mockResolvedValue({ ...report, status: 'closed', approval_outcome: 'already_recorded',
+    linked_payment_id: 'payment-1' });
   const renderer = await mountAs({ id: 'recipient-user', is_super_admin: false }, { attempts: [report] });
-  await openReview(renderer);
-  expect(hosts(renderer, 'payment-review-confirm')).toHaveLength(0);
-  act(() => interactive(renderer, 'payment-review-separate').props.onPress());
-  await act(async () => interactive(renderer, 'payment-review-confirm').props.onPress());
-  expect(mockUpdateAttemptRecipient).toHaveBeenCalledWith('trip-1', 'attempt-1', {
-    action: 'confirm_received', confirm_separate_transfer: true,
-  });
+  await act(async () => { interactive(renderer, 'payment-attempt-confirm-attempt-1').props.onPress(); });
+  expect(mockUpdateAttemptRecipient).toHaveBeenCalledWith('trip-1', 'attempt-1', { action: 'confirm_received' });
+  expect(renderer.root.findAllByType('T').map((item: any) => item.props.children)).toContain('Already recorded');
 });
 
 it('keeps the original capped posting visible as the amount at confirmation', async () => {

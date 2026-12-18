@@ -628,26 +628,21 @@ is off. The app, XLSX, and PDF use the same transfers. Reports label optimized s
   from **UPI payment activity**. If an app launch reports success but never leaves Splitora, tap
   **App didn't open / continue manually** to reach the same paid/not-paid decision without getting
   stuck.
-- If you choose **I've paid**, you may add a transaction reference of up to 100 characters. It is a
-  payer-entered note for the involved users—**not bank verification**. The claim then waits for a
-  recipient or group admin/owner to choose **Confirm received** or **Not received**. The payer cannot
-  erase a reported-payment claim.
-- The receiver, linked receiving-family accounts, and group reviewers can open **Review payment**
-  on a report marked **Needs review**. Check the amount, date, and direction of the recorded payment.
-  If it was the same transfer, select it and choose **Link recorded payment**. The report shows
-  **Already recorded** and points to the existing entry.
-- If the latest payable is positive, confirm a separate transfer only after verifying receipt.
-  Legacy confirmation records the smaller of the reported group amount and the latest payable.
-  If the payable is zero, the review shows the current result and any matching recorded payments.
-  Use **Close review** with an explanation to resolve a mistaken or otherwise resolved report.
-  Reported or disputed payments stay open until resolved. Unreported starts expire after 24 hours.
-- Older reports in guarded groups can be linked or closed from **UPI payment activity**. Use
-  **Financial review** for ledger corrections. Reports created through reviewed settlement appear
-  under **Existing payments and approvals**.
+- Choose **I've paid** to report a transfer. The optional transaction reference is a note for
+  the people involved and does not verify the transfer with the bank. Unreported starts expire
+  after 24 hours.
+- In **Settle Up**, the receiver or a group admin selects **Approve** once. An approval needs
+  no reference, explanation, or ledger selection. Splitora keeps the reported amount and shows
+  **Settled**, the amount applied, **Already recorded**, or **Approved · No balance change**.
+- When the balance is zero or the original obligation cannot be safely identified, approval
+  resolves the report and leaves the balance unchanged. Use **Financial review** for ledger
+  corrections. Older guarded-group reports appear in **UPI payment activity**. Intent-linked
+  reports appear under **Existing payments and approvals**, where receipt approval and expense
+  allocation are tracked separately.
 - Only the selected UPI owner is notified when confirmation is requested; only the initiating payer
   is notified of confirmation, non-receipt, or review closure. A successful confirmation uses the
   same payer, receiver, group-currency amount, and **partly paid**/**settled** wording as a manual
-  payment. Confirmation requests, non-receipt alerts, and review-closure alerts retain their generic
+  payment when a ledger entry is posted. Confirmation without posting, non-receipt, and closure use generic
   workflow wording. Tapping one of these notifications opens the matching activity in **Settle Up**.
   Other authorized recipient-family accounts and group reviewers can use the persisted in-app list.
   Administrators may inspect a recipient's current UPI details for an active recommendation, but only

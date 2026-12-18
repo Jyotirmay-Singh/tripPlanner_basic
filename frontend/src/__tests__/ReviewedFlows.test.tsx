@@ -117,6 +117,27 @@ test('receiver reviews exact affected people before confirming; refreshed versio
   await act(async () => tree.unmount());
 });
 
+test('receiver approves a guarded UPI receipt in one tap while allocation still needs review', async () => {
+  const report = intentFixture({ method: 'upi' });
+  const approved = intentFixture({
+    method: 'upi', version: 2, status: 'needs_review', allocation_status: 'needs_review',
+    cash_legs: [{ ...report.cash_legs[0], receipt_status: 'approved', approval_outcome: 'no_balance_change' }],
+  });
+  mockApi.mockImplementation(async (_path: string, options: { method?: string }) =>
+    options?.method === 'POST' ? approved : report);
+  const { tree, props } = await mountPanel(report, { accountId: 'u-a' });
+  expect(host(tree, 'settlement-confirm-leg-1').props.label).toBe('Approve');
+  await act(async () => host(tree, 'settlement-confirm-leg-1').props.onPress());
+  expect(mockApi.mock.calls.find(call => call[1]?.method === 'POST')?.[1].body).toMatchObject({
+    action: 'confirm_received', leg_id: 'leg-1', reason: null, expected_intent_version: 1,
+  });
+  expect(tree.root.findAll(node => node.props.testID === 'settlement-confirm-leg-1')).toHaveLength(0);
+  expect(tree.root.findAll(node => node.props.testID === 'settlement-action-submit-intent-1')).toHaveLength(0);
+  expect(JSON.stringify(tree.toJSON())).toContain('Approved · No balance change');
+  expect(props.onComplete).toHaveBeenCalled();
+  await act(async () => tree.unmount());
+});
+
 test('ordinary payer cannot confirm own receipt; family consent is person-specific; admin override needs reason', async () => {
   const row: ReviewedIntent = intentFixture({ mode: 'offset', cash_legs: [], plan: { plan_hash: 'plan-1', required_person_ids: ['you', 'riya'], allocation_lines: [{ share_id: 'share-you', amount: '80', kind: 'approved_offset' }] } });
   const payer = await mountPanel();

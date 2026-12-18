@@ -1,7 +1,47 @@
 """Match a legacy UPI report to one existing, effective manual ledger payment."""
 
-from services.coverage_support import fingerprint
+from services.coverage_support import cash_fingerprint, financial_fingerprint, fingerprint
 from utils.settlement_gate import decimal_amount
+
+
+def approval_basis(ledger, *, payments=None):
+    """Fingerprint the effective financial inputs to a legacy recommendation."""
+    trip = ledger.trip
+    currency = trip.get("currency", "INR")
+    members = ledger.accounting_members or trip["members"]
+    return fingerprint({
+        "currency": currency,
+        "simplify_debts": trip.get("simplify_debts", True),
+        "members": [(member["id"], member.get("kind"), member.get("family_member_ids"),
+                     len(member.get("family_members", []))) for member in members],
+        "expenses": sorted(financial_fingerprint(row) for row in ledger.expenses),
+        "settlements": sorted(cash_fingerprint(row, currency) for row in ledger.settlements),
+        "payments": sorted(cash_fingerprint(row, currency)
+                           for row in (ledger.payments if payments is None else payments)),
+        "adjustments": ledger.adjustments,
+    })
+
+
+def original_payable_still_identifiable(ledger, attempt):
+    basis = attempt.get("approval_basis")
+    if not basis:
+        return False
+    if approval_basis(ledger) == basis:
+        return True
+
+    # A separate guarded settlement carries its own cash-leg identity. A manual
+    # payment or a user-entered UPI reference cannot establish a separate transfer.
+    prior_payments = [
+        row for row in ledger.payments
+        if not (
+            row.get("source") in {"upi_recipient_confirmed", "expense_receipt_confirmed"}
+            and row.get("payment_attempt_id") not in {None, attempt["id"]}
+            and row.get("from_member_id") == attempt["from_member_id"]
+            and row.get("to_member_id") == attempt["to_member_id"]
+            and (row.get("created_at") or "") > attempt["initiated_at"]
+        )
+    ]
+    return approval_basis(ledger, payments=prior_payments) == basis
 
 
 def payment_snapshot(payment):
