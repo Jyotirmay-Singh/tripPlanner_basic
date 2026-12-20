@@ -33,29 +33,31 @@ jest.mock('../ui', () => {
 const trip = { id: 'trip-1', name: 'South India', code: 'ABC123', owner_id: 'owner', user_ids: ['owner', 'member'] };
 const url = `https://tripsplitter-web.vercel.app/invite/${'a'.repeat(43)}`;
 const replacementUrl = `https://tripsplitter-web.vercel.app/invite/${'b'.repeat(43)}`;
+const replacementCode = 'NEW456';
 const apkDownload = 'https://tripsplitter-web.vercel.app/download/android';
 const invitation = 'You have been invited to join the group "South India" on Splitora.\n\n';
 const apkCopy = `\n\nDownload the latest Splitora APK for Android:\n${apkDownload}`;
 
 async function mount(canReset = false) {
   const onClose = jest.fn();
+  const onCodeChange = jest.fn();
   let renderer!: ReactTestRenderer;
   await act(async () => {
     renderer = TestRenderer.create(
       <InviteLinkSheet trip={trip} userId={canReset ? 'owner' : 'member'} canReset={canReset}
-        isApplicationAdmin={false} refreshRuntimeConfig={mockRefreshConfig} onClose={onClose} />,
+        isApplicationAdmin={false} refreshRuntimeConfig={mockRefreshConfig} onCodeChange={onCodeChange} onClose={onClose} />,
     );
   });
   const button = (id: string) => renderer.root.findAll(node => node.type === 'Button' && node.props.testID === id)[0];
   const press = (id: string) => act(async () => { button(id)!.props.onPress(); });
   const visibleText = () => renderer.root.findAll(node => node.type === 'T').map(({ props }) => props.children).join(' ');
-  return { renderer, onClose, button, press, visibleText };
+  return { renderer, onClose, onCodeChange, button, press, visibleText };
 }
 
 beforeEach(() => {
   mockRefreshConfig.mockReset().mockResolvedValue({ inviteLinksEnabled: true });
-  mockGet.mockReset().mockResolvedValue({ url });
-  mockReset.mockReset().mockResolvedValue({ url: replacementUrl });
+  mockGet.mockReset().mockResolvedValue({ url, code: trip.code });
+  mockReset.mockReset().mockResolvedValue({ url: replacementUrl, code: replacementCode });
   mockSetString.mockReset().mockResolvedValue(true);
   mockToastShow.mockReset();
   jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction });
@@ -143,22 +145,28 @@ it.each(['config', 'link'])('offers code sharing and retries a failed %s request
   expect(button('invite-share-code')).toBeUndefined();
 });
 
-it('requires confirmation to reset and fetches the replacement on the next opening', async () => {
-  const { renderer, onClose, press, visibleText } = await mount(true);
+it('confirms rotation and shares the replacement URL and code together after reopening', async () => {
+  const { renderer, onClose, onCodeChange, press, visibleText } = await mount(true);
   await press('invite-reset-link');
-  expect(visibleText()).toContain('The current link will stop working immediately.');
+  expect(visibleText()).toContain('The current link and code will stop working for this group immediately.');
   await press('invite-reset-cancel');
   expect(mockReset).not.toHaveBeenCalled();
 
   await press('invite-reset-link');
   await press('invite-reset-confirm');
   expect(mockReset).toHaveBeenCalledWith(trip.id);
+  expect(onCodeChange).toHaveBeenLastCalledWith(trip.id, replacementCode);
   expect(onClose).toHaveBeenCalledTimes(1);
-  expect(mockToastShow).toHaveBeenCalledWith('New group link ready.', 'success');
+  expect(mockToastShow).toHaveBeenCalledWith('New group link and code ready.', 'success');
   act(() => renderer.unmount());
 
-  mockGet.mockResolvedValueOnce({ url: replacementUrl });
+  mockGet.mockResolvedValueOnce({ url: replacementUrl, code: replacementCode });
   const next = await mount(true);
+  await next.press('invite-share-link');
+  expect(Share.share).toHaveBeenLastCalledWith({
+    message: invitation + `Open the invitation link:\n${replacementUrl}\n\nGroup code: ${replacementCode}`
+      + '\nYou can also enter this code in Splitora to join manually.' + apkCopy,
+  });
   await next.press('invite-copy-link');
   expect(mockSetString).toHaveBeenCalledWith(replacementUrl);
 });

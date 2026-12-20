@@ -2,7 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Share, View } from 'react-native';
 
-import { getTripInviteLink, resetTripInviteLink } from './api';
+import { getTripInviteLink, resetTripInviteLink, type TripInviteLink } from './api';
 import { canShareSecureInvite, tripCodeShareMessage, tripInviteShareMessage } from './inviteSharing';
 import type { RoleTrip } from './permissions';
 import T from './T';
@@ -16,17 +16,18 @@ type Props = {
   isApplicationAdmin: boolean;
   canReset: boolean;
   refreshRuntimeConfig: () => Promise<{ inviteLinksEnabled: boolean }>;
+  onCodeChange: (tripId: string, code: string) => void;
   onClose: () => void;
 };
 
 type Invite =
   | { status: 'loading' }
-  | { status: 'ready'; url: string }
+  | { status: 'ready'; link: TripInviteLink }
   | { status: 'unavailable' }
   | { status: 'error' };
 
 export default function InviteLinkSheet({
-  trip, userId, isApplicationAdmin, canReset, refreshRuntimeConfig, onClose,
+  trip, userId, isApplicationAdmin, canReset, refreshRuntimeConfig, onCodeChange, onClose,
 }: Props) {
   const { colors } = useTheme();
   const toast = useToast();
@@ -37,7 +38,8 @@ export default function InviteLinkSheet({
   const [actionError, setActionError] = useState<string | null>(null);
   const canGetLink = canShareSecureInvite(trip, userId, true, isApplicationAdmin);
   const tripId = trip.id;
-  const url = canGetLink && invite.status === 'ready' ? invite.url : null;
+  const link = canGetLink && invite.status === 'ready' ? invite.link : null;
+  const url = link?.url;
 
   useEffect(() => {
     let active = true;
@@ -51,7 +53,10 @@ export default function InviteLinkSheet({
           return;
         }
         const link = await getTripInviteLink(tripId);
-        if (active) setInvite({ status: 'ready', url: link.url });
+        if (active) {
+          setInvite({ status: 'ready', link });
+          if (link.code) onCodeChange(tripId, link.code);
+        }
       } catch {
         if (active) setInvite({ status: 'error' });
       }
@@ -59,7 +64,7 @@ export default function InviteLinkSheet({
 
     void load();
     return () => { active = false; };
-  }, [attempt, canGetLink, refreshRuntimeConfig, tripId]);
+  }, [attempt, canGetLink, onCodeChange, refreshRuntimeConfig, tripId]);
 
   const retry = () => {
     setActionError(null);
@@ -90,7 +95,7 @@ export default function InviteLinkSheet({
     setPendingAction('share');
     setActionError(null);
     const message = url
-      ? tripInviteShareMessage(trip.name, trip.code, url)
+      ? tripInviteShareMessage(trip.name, link?.code ?? trip.code, url)
       : tripCodeShareMessage(trip.name, trip.code);
     try {
       await Share.share({ message });
@@ -107,9 +112,10 @@ export default function InviteLinkSheet({
     setPendingAction('reset');
     setActionError(null);
     try {
-      await resetTripInviteLink(tripId);
+      const replacement = await resetTripInviteLink(tripId);
+      if (replacement.code) onCodeChange(tripId, replacement.code);
       onClose();
-      toast.show('New group link ready.', 'success');
+      toast.show(replacement.code ? 'New group link and code ready.' : 'New group link ready.', 'success');
     } catch {
       setActionError('Could not reset the group link. Try again.');
     } finally {
@@ -132,7 +138,7 @@ export default function InviteLinkSheet({
         {actionError && <T variant="caption" color={colors.danger} accessibilityRole="alert">{actionError}</T>}
         {confirming ? (
           <>
-            <T muted>The current link will stop working immediately. Existing group members will keep their access.</T>
+            <T muted>The current link and code will stop working for this group immediately. Existing group members will keep their access.</T>
             <Button label="Reset link" variant="destructive" fullWidth loading={pendingAction === 'reset'}
               onPress={() => { void reset(); }} testID="invite-reset-confirm" />
             <Button label="Keep link" variant="ghost" fullWidth disabled={busy}

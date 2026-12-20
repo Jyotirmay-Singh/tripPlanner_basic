@@ -203,10 +203,12 @@ Settled groups remain tappable and can still be opened normally.
 
 ### 3.2 Share & let others join
 - Every group has one private invitation link. Tap the six-character code at the top of the group
-  page, then choose **Copy link** or **Share link**. The share message includes the link, permanent
+  page, then choose **Copy link** or **Share link**. The share message includes the link, current
   group code, and Android APK download URL. When secure links are unavailable, choose **Share group code**.
-- Owners and admins can choose **Reset link** in the same menu. After confirmation, the previous link
-  stops working immediately and existing members keep their access.
+- Owners and admins can choose **Reset link** in the same menu. After confirmation, Splitora issues a
+  new link and six-character code. The previous link expires immediately and the previous code stops
+  opening this group. Existing members keep their access. Share the replacement with anyone who
+  still needs to join. A different group can receive a retired code later.
 - On Android, the link opens the Join wizard directly when Splitora is installed. Without the
   app, it stays on a branded page with **Open Splitora**, **Download Android APK**, and
   **Continue on web**. The APK downloads only after a manual tap. After installing it, return to the

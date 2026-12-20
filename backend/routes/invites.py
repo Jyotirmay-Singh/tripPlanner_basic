@@ -22,7 +22,7 @@ def _require_invite_links() -> None:
 
 @router.get("/trips/{trip_id}/invite-link", dependencies=[Depends(require_community_account)])
 async def get_trip_invite_link(trip_id: str, user=Depends(get_current_user)):
-    trip = await _trip_or_404(trip_id, user)
+    trip = await _trip_or_404(trip_id, user, include_invite_history=True)
     _require_invite_links()
     return current_invite_link(trip)
 
@@ -31,18 +31,19 @@ async def get_trip_invite_link(trip_id: str, user=Depends(get_current_user)):
 async def reset_trip_invite_link(trip_id: str, user=Depends(get_current_user)):
     trip = await _trip_admin_or_403(trip_id, user)
     _require_invite_links()
-    link = await reset_invite_link(trip_id)
-    await record_admin_action(
-        user, "invite.reset", trip=trip, resource_type="trip_invite", resource_id=trip_id,
-        changed_fields=("invite_generation",),
-    )
+    link, changed = await reset_invite_link(trip_id, trip["code"])
+    if changed:
+        await record_admin_action(
+            user, "invite.reset", trip=trip, resource_type="trip_invite", resource_id=trip_id,
+            changed_fields=("code",),
+        )
     return link
 
 
 @router.post("/trips/{trip_id}/invites", dependencies=[Depends(require_community_account)])
 async def issue_trip_invite(trip_id: str, user=Depends(get_current_user)):
     """Compatibility alias for installed clients that still call the plural create route."""
-    trip = await _trip_or_404(trip_id, user)
+    trip = await _trip_or_404(trip_id, user, include_invite_history=True)
     _require_invite_links()
     return current_invite_link(trip)
 

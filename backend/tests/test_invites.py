@@ -6,9 +6,11 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
+from pymongo.errors import DuplicateKeyError
 
 from models.join import JoinPreviewRequest, JoinRequest
 from routes import invites as invite_routes
+from routes import trips as trip_routes
 from services import invites, join_requests
 from utils.common import now_utc
 
@@ -161,13 +163,15 @@ def test_member_can_read_the_single_link_and_legacy_create_is_idempotent(monkeyp
     history = run(invite_routes.get_trip_invites("trip-1", user=user))
 
     assert current == compatibility
+    assert current["code"] == trip["code"]
     assert history == []
     assert guard.await_count == 3
 
 
 def test_admin_can_reset_and_action_is_audited(monkeypatch):
     trip = trip_document()
-    reset = AsyncMock(return_value={"url": "https://example.test/invite/replacement"})
+    replacement = {"url": "https://example.test/invite/replacement", "code": "NEW456"}
+    reset = AsyncMock(return_value=(replacement, True))
     audit = AsyncMock()
     monkeypatch.setattr(invite_routes, "INVITE_LINKS_ENABLED", True)
     monkeypatch.setattr(invite_routes, "_trip_admin_or_403", AsyncMock(return_value=trip))
@@ -177,15 +181,15 @@ def test_admin_can_reset_and_action_is_audited(monkeypatch):
 
     payload = run(invite_routes.reset_trip_invite_link("trip-1", user=user))
 
-    assert payload == {"url": "https://example.test/invite/replacement"}
-    reset.assert_awaited_once_with("trip-1")
+    assert payload == replacement
+    reset.assert_awaited_once_with("trip-1", "ABC123")
     audit.assert_awaited_once_with(
         user,
         "invite.reset",
         trip=trip,
         resource_type="trip_invite",
         resource_id="trip-1",
-        changed_fields=("invite_generation",),
+        changed_fields=("code",),
     )
 
 
@@ -206,18 +210,95 @@ def test_regular_member_cannot_reset(monkeypatch):
     reset.assert_not_awaited()
 
 
-def test_reset_atomically_increments_generation(monkeypatch):
-    collection = SimpleNamespace(find_one_and_update=AsyncMock(return_value={
-        "id": "trip-1", "invite_generation": 4,
-    }))
+def test_reset_rotates_code_atomically_and_retries_an_active_code_collision(monkeypatch):
+    trip = trip_document(invite_generation=4, retired_invite_codes=["OLD123"])
+    updated = {**trip, "code": "NEW456", "retired_invite_codes": ["OLD123", "ABC123"]}
+    collection = SimpleNamespace(
+        find_one=AsyncMock(return_value=trip),
+        find_one_and_update=AsyncMock(side_effect=[DuplicateKeyError("duplicate code"), updated]),
+    )
     monkeypatch.setattr(invites, "db", SimpleNamespace(trips=collection))
+    candidates = iter(["OLD123", "ABC123", "TAKEN1", "NEW456"])
+    monkeypatch.setattr(invites, "gen_trip_code", lambda: next(candidates))
 
-    payload = run(invites.reset_invite_link("trip-1"))
+    payload, changed = run(invites.reset_invite_link("trip-1", "ABC123"))
 
-    query, mutation = collection.find_one_and_update.await_args.args
-    assert query == {"id": "trip-1"}
-    assert mutation == {"$inc": {"invite_generation": 1}}
-    assert invites.decode_signed_invite_token(payload["url"].rsplit("/", 1)[1]) == ("trip-1", 4)
+    assert changed
+    assert payload == invites.current_invite_link(updated)
+    assert [call.args for call in collection.find_one_and_update.await_args_list] == [
+        (
+            {"id": "trip-1", "code": "ABC123"},
+            {"$set": {"code": candidate}, "$addToSet": {"retired_invite_codes": "ABC123"}},
+        )
+        for candidate in ("TAKEN1", "NEW456")
+    ]
+
+
+def test_competing_reset_returns_the_current_url_and_code(monkeypatch):
+    trip = trip_document()
+    winner = {**trip, "code": "WIN456", "retired_invite_codes": ["ABC123"]}
+    collection = SimpleNamespace(
+        find_one=AsyncMock(side_effect=[trip, winner]),
+        find_one_and_update=AsyncMock(return_value=None),
+    )
+    monkeypatch.setattr(invites, "db", SimpleNamespace(trips=collection))
+    monkeypatch.setattr(invites, "gen_trip_code", lambda: "NEW456")
+
+    payload, changed = run(invites.reset_invite_link("trip-1", "ABC123"))
+
+    assert not changed
+    assert payload == invites.current_invite_link(winner)
+    collection.find_one_and_update.assert_awaited_once()
+
+
+@pytest.mark.parametrize("retired_codes", [[], ["OLD123"]])
+def test_reset_revokes_previous_links_at_landing_preview_and_join(monkeypatch, retired_codes):
+    trip = trip_document(id="12345678-1234-1234-1234-123456789abc", invite_generation=4)
+    if retired_codes:
+        trip["retired_invite_codes"] = retired_codes
+    previous = invites.create_signed_invite_token(trip)
+    updated = {**trip, "code": "NEW456", "retired_invite_codes": [*retired_codes, "ABC123"]}
+    other = trip_document(id="other-trip")
+    groups = {trip["id"]: trip}
+
+    async def find_one(query, projection):
+        key, value = next(iter(query.items()))
+        for group in groups.values():
+            if group[key] == value:
+                return {field: entry for field, entry in group.items() if projection.get(field) != 0}
+        return None
+
+    monkeypatch.setattr(invites, "db", SimpleNamespace(trips=SimpleNamespace(find_one=find_one)))
+    monkeypatch.setattr(invites, "INVITE_LINKS_ENABLED", True)
+    assert run(invites.public_invite_status(previous))["status"] == "active"
+
+    groups[trip["id"]] = updated
+    token = invites.create_signed_invite_token(updated)
+    assert invites.INVITE_TOKEN_PATTERN.fullmatch(token)
+    assert updated["code"] not in invites._b64decode(token[:-(invites.INVITE_SIGNATURE_LENGTH + 1)]).decode()
+    assert run(invites.public_invite_status(token))["status"] == "active"
+    with pytest.raises(HTTPException) as error:
+        run(invites.resolve_join_credential("ABC123", None))
+    assert error.value.status_code == 404
+
+    groups[other["id"]] = other
+    user = {"id": "new-user", "email": "new@gmail.com"}
+    for request in (
+        invites.public_invite_status(previous),
+        trip_routes.join_preview(JoinPreviewRequest(invite_token=previous), user=user),
+        trip_routes.join_trip(JoinRequest(invite_token=previous), user=user),
+    ):
+        with pytest.raises(HTTPException) as error:
+            run(request)
+        assert error.value.detail["code"] == "invite_revoked"
+
+    resolved, marker = run(invites.resolve_join_credential(None, token))
+    assert marker == {"kind": "stable_link"}
+    assert resolved["id"] == trip["id"]
+    assert resolved["user_ids"] == trip["user_ids"]
+    assert "retired_invite_codes" not in resolved
+    assert run(invites.resolve_join_credential("NEW456", None))[0] == resolved
+    assert run(invites.resolve_join_credential("ABC123", None))[0]["id"] == other["id"]
 
 
 def test_startup_retires_legacy_rows_once(monkeypatch):

@@ -2,12 +2,13 @@
 from fastapi import HTTPException
 from services.coverage_allocations import _current_access
 from services.coverage_journal import run_snapshot_transaction
+from services.invites import TRIP_PUBLIC_PROJECTION
 from services.ledger_snapshot import load_ledger
 
 
 async def read_effective_ledger(trip_id, user, database, *, coverage=False):
     async def read(session):
-        trip = await database.trips.find_one({"id": trip_id}, {"_id": 0}, session=session)
+        trip = await database.trips.find_one({"id": trip_id}, TRIP_PUBLIC_PROJECTION, session=session)
         actor = await database.users.find_one({"id": user["id"]}, {"_id": 0, "password_hash": 0}, session=session)
         if not trip:
             raise HTTPException(404, "Group not found")

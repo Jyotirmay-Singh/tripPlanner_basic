@@ -3,6 +3,7 @@ from typing import Optional
 from fastapi import Depends, HTTPException, Header
 
 from database import db
+from services.invites import TRIP_PUBLIC_PROJECTION
 from utils.display_names import account_display_name
 from utils.permissions import role_of, can_record_payment, can_modify_expense, is_super_admin, viewer_id
 from utils.security import decode_token, validate_session
@@ -36,8 +37,9 @@ async def require_community_account(user=Depends(get_current_user)) -> None:
     await require_community_access(db, user, "account")
 
 
-async def _trip_or_404(trip_id: str, viewer) -> dict:
-    trip = await db.trips.find_one({"id": trip_id}, {"_id": 0})
+async def _trip_or_404(trip_id: str, viewer, *, include_invite_history: bool = False) -> dict:
+    projection = {"_id": 0} if include_invite_history else TRIP_PUBLIC_PROJECTION
+    trip = await db.trips.find_one({"id": trip_id}, projection)
     if not trip:
         raise HTTPException(404, "Group not found")
     user_id = viewer_id(viewer)

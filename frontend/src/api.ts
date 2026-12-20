@@ -33,7 +33,8 @@ export function subscribeUnauthorized(listener: (token: string) => void): () => 
 
 export type ApiErrorCode = 'configuration' | 'network' | 'timeout' | 'aborted' | 'http';
 
-export type TripInviteLink = { url: string };
+// Servers released before code rotation return only the URL.
+export type TripInviteLink = { url: string; code?: string };
 export type PublicTripInvite = {
   status: 'active';
   trip_name: string;

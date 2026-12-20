@@ -260,6 +260,11 @@ export default function TripDetail() {
   const [readScope, setReadScope] = useState<{ accountId: string; tripId: string } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const loadGeneration = useRef(0);
+  const inviteCodeUpdate = useRef<{ tripId: string; code: string } | null>(null);
+  const updateInviteCode = useCallback((tripId: string, code: string) => {
+    inviteCodeUpdate.current = { tripId, code };
+    setTrip(current => current?.id === tripId && current.code !== code ? { ...current, code } : current);
+  }, []);
   const scopeMatches = readScope?.accountId === user?.id && readScope?.tripId === id;
   const trip = scopeMatches ? storedTrip : null;
   const read = scopeMatches ? storedRead : null;
@@ -337,6 +342,7 @@ export default function TripDetail() {
   const load = useCallback(async (preferCache = false) => {
     if (!id || !user?.id) return;
     const generation = ++loadGeneration.current;
+    const inviteCodeAtStart = inviteCodeUpdate.current;
     setRefreshing(true);
     try {
       const result = await loadTripReadBundle<Trip, Expense, Balances, SpendSummary, unknown>(
@@ -348,7 +354,10 @@ export default function TripDetail() {
       setPendingExpenses([]);
       setPendingReadError(false);
       if (result.data) {
-        setTrip(result.data.trip);
+        const inviteCode = inviteCodeUpdate.current;
+        setTrip(inviteCode?.tripId === id && inviteCode !== inviteCodeAtStart
+          ? { ...result.data.trip, code: inviteCode.code }
+          : result.data.trip);
         setExpenses(result.data.expenses);
         setBalances(result.data.balances);
         setSpend(result.data.spend);
@@ -576,6 +585,7 @@ export default function TripDetail() {
       isApplicationAdmin={isApplicationAdmin}
       canReset={meCanManageMembers}
       refreshRuntimeConfig={refreshRuntimeConfig}
+      onCodeChange={updateInviteCode}
       onClose={() => setInviteSheetScope(current => current === inviteSheetScope ? null : current)}
     />
   ) : null;

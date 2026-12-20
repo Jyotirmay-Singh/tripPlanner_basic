@@ -6,11 +6,14 @@ Splitora invitations use one HTTPS URL on web and Android:
 https://tripsplitter-web.vercel.app/invite/<opaque-token>
 ```
 
-The backend derives one URL-safe, HMAC-signed token from the trip id and its invite generation, so
-the raw bearer token is never stored. Every linked member receives the same link. Owners/admins can
-reset it by advancing the generation, which invalidates the previous link immediately. Manual
-six-character codes remain backward compatible, and retired invite records remain internal until
-their existing 90-day audit window ends.
+Every linked member receives the same private, signed URL. An existing URL stays valid until the
+group's first reset under code rotation. Resetting assigns a unique six-character code and binds
+the replacement URL to the group ID and new code. The token carries an opaque value derived from
+the code. The backend saves the code and retires the old one in one update.
+
+The old URL stops working immediately, and the old code stops opening that group. A different group
+can receive the retired code later. The original group never reuses its own retired codes, so its
+old URLs stay invalid. MongoDB's unique index enforces uniqueness among current group codes.
 
 ## User flow
 
@@ -31,7 +34,7 @@ their existing 90-day audit window ends.
    identity flow to a non-member. Invalid, reset, disabled, and offline links retain dedicated
    handling.
 
-The share message includes the private URL, permanent group code, and a link to download the latest
+The share message includes the private URL, current group code, and a link to download the latest
 Android APK. The group-code fallback includes the same download link. Both use the stable
 `https://tripsplitter-web.vercel.app/download/android` URL, so previously shared messages also reach
 the newest published APK when the release redirect is updated. Vercel serves the temporary

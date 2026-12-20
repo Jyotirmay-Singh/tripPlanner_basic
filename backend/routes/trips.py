@@ -29,7 +29,7 @@ from services.join_requests import (
     existing_people,
     request_payload as join_request_payload,
 )
-from services.invites import record_invite_use, resolve_join_credential, revoke_trip_invites
+from services.invites import TRIP_PUBLIC_PROJECTION, record_invite_use, resolve_join_credential, revoke_trip_invites
 from services.push_notifications import enqueue_notification_event
 from services.admin_audit import record_admin_action
 from services.receipts import delete_receipts_for_trip
@@ -174,7 +174,7 @@ async def create_trip(body: TripIn, user=Depends(get_current_user)):
 
 @router.get("/trips")
 async def list_trips(user=Depends(get_current_user)):
-    cur = db.trips.find({"user_ids": user["id"]}, {"_id": 0}).sort([
+    cur = db.trips.find({"user_ids": user["id"]}, TRIP_PUBLIC_PROJECTION).sort([
         ("last_activity_at", -1), ("created_at", -1), ("id", -1),
     ])
     trips = await cur.to_list(None)
@@ -244,7 +244,7 @@ async def update_trip(trip_id: str, body: TripUpdate, user=Depends(get_current_u
             raise HTTPException(409, "Group settings or balances changed. Refresh and try again.")
         modified = _write_changed(result)
     saved = ensure_activity_payload(
-        ensure_date_range(await db.trips.find_one({"id": trip_id}, {"_id": 0}))
+        ensure_date_range(await db.trips.find_one({"id": trip_id}, TRIP_PUBLIC_PROJECTION))
     )
     saved.setdefault("simplify_debts", True)
     if modified:
@@ -750,7 +750,7 @@ async def join_trip(body: JoinRequest, user=Depends(get_current_user), backgroun
             event_type="join.member.joined", source_id=gen_id(), trip_id=trip["id"],
             actor_user_id=user["id"], background_tasks=background_tasks,
         )
-    joined = await db.trips.find_one({"id": trip["id"]}, {"_id": 0})
+    joined = await db.trips.find_one({"id": trip["id"]}, TRIP_PUBLIC_PROJECTION)
     await cancel_pending_after_join(trip["id"], user["id"])
     await record_invite_use(invite)
     return joined

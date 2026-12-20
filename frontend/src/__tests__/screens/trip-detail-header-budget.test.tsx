@@ -6,6 +6,7 @@ import { COMPONENT_SIZE, FONTS, RADIUS, SPACING } from '../../theme';
 
 const mockRouterPush = jest.fn();
 const mockGetTripInviteLink = jest.fn();
+const mockResetTripInviteLink = jest.fn();
 const mockRefreshRuntimeConfig = jest.fn();
 const mockToastShow = jest.fn();
 const mockSetStringAsync = jest.fn().mockResolvedValue(true);
@@ -25,6 +26,7 @@ jest.mock('../../api', () => ({
 
   api: jest.fn(),
   getTripInviteLink: (...args: any[]) => mockGetTripInviteLink(...args),
+  resetTripInviteLink: (...args: any[]) => mockResetTripInviteLink(...args),
   getToken: jest.fn(),
   receiptUrl: jest.fn(() => 'receipt://x'),
   spendSummary: jest.fn(),
@@ -236,6 +238,7 @@ beforeEach(() => {
   spendSummaryMock.mockReset();
   mockRouterPush.mockReset();
   mockGetTripInviteLink.mockReset();
+  mockResetTripInviteLink.mockReset();
   mockRefreshRuntimeConfig.mockReset();
   mockRefreshRuntimeConfig.mockResolvedValue({ inviteLinksEnabled: false });
   mockToastShow.mockReset();
@@ -779,6 +782,26 @@ describe('Trip identity header', () => {
     expect(mockGetTripInviteLink).toHaveBeenCalledWith('t1');
 
     act(() => interactiveByTestID(renderer.root, 'invite-cancel').props.onPress());
+    expect(hostsByTestID(renderer.root, 'trip-invite-options')).toHaveLength(0);
+    act(() => renderer.unmount());
+  });
+
+  it('refreshes the header code from the invite lookup and reset responses', async () => {
+    mockRole = 'owner';
+    mockCanManageMembers = true;
+    mockRefreshRuntimeConfig.mockResolvedValue({ inviteLinksEnabled: true });
+    mockGetTripInviteLink.mockResolvedValue({ url: 'https://example.test/invite/starting', code: 'OLD123' });
+    mockResetTripInviteLink.mockResolvedValue({ url: 'https://example.test/invite/replacement', code: 'NEW456' });
+    const renderer = await mountTrip();
+    const share = () => interactiveByTestID(renderer.root, 'trip-share');
+
+    await act(async () => share().props.onPress({ nativeEvent: { target: 1 } }));
+    expect(share().props.accessibilityHint).toContain('OLD123');
+    act(() => interactiveByTestID(renderer.root, 'invite-reset-link').props.onPress());
+    await act(async () => interactiveByTestID(renderer.root, 'invite-reset-confirm').props.onPress());
+
+    expect(mockResetTripInviteLink).toHaveBeenCalledWith('t1');
+    expect(share().props.accessibilityHint).toContain('NEW456');
     expect(hostsByTestID(renderer.root, 'trip-invite-options')).toHaveLength(0);
     act(() => renderer.unmount());
   });
