@@ -1,6 +1,6 @@
 # Share the latest Splitora APK
 
-Splitora for Android has been updated — version 1.0.0, build 28.
+Splitora for Android has been updated to version 1.0.0 (build 39).
 
 Download: https://tripsplitter-web.vercel.app/download/android
 
