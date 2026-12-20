@@ -1,6 +1,6 @@
 /* eslint-disable import/first, @typescript-eslint/no-require-imports */
 import React from 'react';
-import { Linking, Platform } from 'react-native';
+import { Linking, Platform, StyleSheet } from 'react-native';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
 
 const mockNavigate = jest.fn();
@@ -141,9 +141,19 @@ describe('Profile access after removing its visible tab', () => {
     expect(button.props.accessibilityLabel).toBe('Open profile for Ada Traveller');
   });
 
-  it('shows initials without a redundant person icon when a name is available', () => {
+  it('fits both header initials on one centered line', () => {
+    mockUser = { ...mockUser, name: 'Test Account' };
     const root = render(<ProfileAvatarButton />);
-    expect(root.findAllByType('T' as any).map((node: any) => node.props.children)).toContain('AT');
+    const label = root.findByType('T' as any);
+    expect(label.props).toMatchObject({
+      children: 'TA',
+      numberOfLines: 1,
+      adjustsFontSizeToFit: true,
+    });
+    expect(StyleSheet.flatten(label.props.style)).toMatchObject({
+      alignSelf: 'stretch',
+      textAlign: 'center',
+    });
     expect(root.findAllByType('Icon' as any)).toHaveLength(0);
   });
 

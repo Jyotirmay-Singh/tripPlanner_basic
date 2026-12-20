@@ -54,9 +54,13 @@ export default function ProfileAvatarButton({ containerStyle }: Props) {
           focused && Platform.OS === 'web' && { outlineWidth: 2, outlineColor: colors.primary, outlineStyle: 'solid', outlineOffset: 2 } as any,
         ]}
       >
-        {ini !== ''
-          ? <T style={styles.initials} color={colors.primaryText}>{ini}</T>
-          : <Icon name="user-round" size={20} color={colors.primaryText} />}
+        {ini !== '' ? (
+          <T style={styles.initials} color={colors.primaryText} numberOfLines={1} adjustsFontSizeToFit>
+            {ini}
+          </T>
+        ) : (
+          <Icon name="user-round" size={20} color={colors.primaryText} />
+        )}
       </Pressable>
     </Animated.View>
   );
@@ -74,6 +78,8 @@ const styles = StyleSheet.create({
   },
   // Initials are the avatar identity; the person glyph is reserved for a missing display name.
   initials: {
+    alignSelf: 'stretch',
+    textAlign: 'center',
     fontFamily: FONTS.bodyBold,
     fontSize: TYPESCALE.base,
     lineHeight: 20,
