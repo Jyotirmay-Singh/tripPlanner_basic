@@ -67,6 +67,27 @@ it('preserves HTTP status and classifies an actual fetch rejection as network fa
   });
 });
 
+it.each([
+  { status: 403, body: '<!DOCTYPE html><title>Just a moment...</title>' },
+  { status: 200, body: '<!DOCTYPE html><title>Network sign-in</title>' },
+  { status: 502, body: 'Bad Gateway' },
+])('uses a safe sign-in message for a non-JSON response (HTTP $status)', async ({ status, body }) => {
+  process.env.EXPO_PUBLIC_BACKEND_URL = 'https://api.example.test';
+  const { api } = require('../api');
+  jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+    ok: status === 200,
+    status,
+    text: async () => body,
+  } as Response);
+
+  await expect(api('/auth/login', { method: 'POST', auth: false })).rejects.toMatchObject({
+    code: 'http',
+    status,
+    data: null,
+    message: 'Could not connect to Splitora. Try again or switch networks.',
+  });
+});
+
 it('reports an authenticated 401 so the active session can be locked', async () => {
   process.env.EXPO_PUBLIC_BACKEND_URL = 'https://api.example.test';
   jest.resetModules();

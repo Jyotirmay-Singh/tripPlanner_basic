@@ -321,6 +321,9 @@ Indexes, compatibility migrations, admin seeding, member-id backfills, family-em
 
 ### Authentication and authorization
 
+- Sign-in shows a connection message for non-JSON responses, including HTML pages with a successful
+  HTTP status. Credential and validation messages come from structured API errors.
+  [API client](../frontend/src/api.ts) · [Regression tests](../frontend/src/__tests__/api.test.ts)
 - JWT bearer authentication uses HS256 and resolves the current user from the `Authorization` header ([backend/utils/deps.py](../backend/utils/deps.py#L10)). Tokens are stored in frontend AsyncStorage ([frontend/src/api.ts](../frontend/src/api.ts#L6)).
 - Registration and all identity-email inputs are Gmail-only; local passwords are at least nine characters ([backend/routes/auth.py](../backend/routes/auth.py#L61)).
 - Google ID-token login is implemented but requires platform client IDs on the client and accepted audiences on the backend ([frontend/src/GoogleSignInButton.tsx](../frontend/src/GoogleSignInButton.tsx#L15), [backend/routes/auth.py](../backend/routes/auth.py#L184)).

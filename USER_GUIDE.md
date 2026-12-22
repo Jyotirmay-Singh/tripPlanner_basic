@@ -35,6 +35,7 @@ See the [community access update](docs/APP_FEATURE_INVENTORY.md#community-access
 - Sign in with **Google**, or use your remembered Gmail address and **password**.
 - Tap **Switch** if you want to sign in as a different user.
 - If you enter a non-Gmail address, the **Email** field shows the Gmail requirement after you tap **Sign in**.
+- If sign-in says **Could not connect to Splitora**, try again or switch networks.
 - If email delivery is enabled, tap **Forgot password?** to receive a single-use reset link.
 - If you have not saved a mobile number, each explicit sign-in offers the optional mobile step again.
   **Not now** skips it only for that signed-in session. Reopening the app with a restored session does

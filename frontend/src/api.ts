@@ -283,15 +283,23 @@ export async function api<T = any>(
     if (controller && signal) signal.removeEventListener('abort', abortFromCaller);
   }
   let data: any = null;
-  try { data = responseText ? JSON.parse(responseText) : null; } catch { data = responseText; }
-  if (!res.ok) {
+  let invalidResponse = false;
+  try {
+    data = responseText ? JSON.parse(responseText) : null;
+  } catch {
+    // A gateway or network sign-in page can send non-JSON content with any HTTP status.
+    invalidResponse = true;
+  }
+  if (!res.ok || invalidResponse) {
     if (res.status === 401 && requestToken && path !== '/auth/me' && !opts.suppressUnauthorized) {
       for (const listener of unauthorizedListeners) {
         try { listener(requestToken); } catch { /* Preserve the original HTTP error. */ }
       }
     }
-    const msg = formatDetail(data?.detail ?? data, res.status);
     const detail = data?.detail;
+    const msg = invalidResponse
+      ? 'Could not connect to Splitora. Try again or switch networks.'
+      : formatDetail(detail ?? data, res.status);
     throw new ApiError(msg, {
       status: res.status,
       data,
