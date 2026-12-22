@@ -11,14 +11,12 @@ from config import logger
 
 class ChatConnectionManager:
     def __init__(self) -> None:
-        self._connections: dict[str, dict[WebSocket, tuple[str, bool]]] = defaultdict(dict)
+        self._connections: dict[str, dict[WebSocket, str]] = defaultdict(dict)
         self._lock = asyncio.Lock()
 
-    async def connect(
-        self, trip_id: str, user_id: str, websocket: WebSocket, *, privileged: bool = False
-    ) -> None:
+    async def connect(self, trip_id: str, user_id: str, websocket: WebSocket) -> None:
         async with self._lock:
-            self._connections[trip_id][websocket] = (user_id, privileged)
+            self._connections[trip_id][websocket] = user_id
 
     async def disconnect(self, trip_id: str, websocket: WebSocket) -> None:
         async with self._lock:
@@ -36,9 +34,8 @@ class ChatConnectionManager:
         allowed = set(allowed_user_ids)
         async with self._lock:
             targets = list(self._connections.get(trip_id, {}).items())
-        for websocket, connection in targets:
-            user_id, privileged = connection
-            if user_id not in allowed and not privileged:
+        for websocket, user_id in targets:
+            if user_id not in allowed:
                 await self._close_and_remove(trip_id, websocket, 4403)
                 continue
             if can_receive is not None and not await can_receive(user_id):
@@ -60,8 +57,8 @@ class ChatConnectionManager:
         async with self._lock:
             targets = [
                 websocket
-                for websocket, connection in self._connections.get(trip_id, {}).items()
-                if connection[0] in revoked and not connection[1]
+                for websocket, user_id in self._connections.get(trip_id, {}).items()
+                if user_id in revoked
             ]
         for websocket in targets:
             await self._close_and_remove(trip_id, websocket, 4403)
@@ -73,10 +70,10 @@ class ChatConnectionManager:
             await self._close_and_remove(trip_id, websocket, 4404)
 
     async def revoke_user(self, user_id: str, *, code: int = 4401) -> None:
-        """Close every session for this account, including application-admin sockets."""
+        """Close every chat session for this account."""
         async with self._lock:
             targets = [(trip_id, ws) for trip_id, connections in self._connections.items()
-                       for ws, connection in connections.items() if connection[0] == user_id]
+                       for ws, account_id in connections.items() if account_id == user_id]
         for trip_id, websocket in targets:
             await self._close_and_remove(trip_id, websocket, code)
 

@@ -37,6 +37,9 @@ def _matches(row, query):
         if key == "user_ids":
             if expected not in (actual or []):
                 return False
+        elif isinstance(expected, dict) and "$exists" in expected:
+            if (key in row) != expected["$exists"]:
+                return False
         elif isinstance(expected, dict) and "$ne" in expected:
             if actual == expected["$ne"]:
                 return False

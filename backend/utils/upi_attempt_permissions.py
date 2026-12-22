@@ -19,9 +19,9 @@ def _member(trip: dict, member_id: Optional[str]) -> Optional[dict]:
 
 
 def has_full_upi_attempt_admin_access(trip: dict, viewer) -> bool:
-    """Owners, trip admins and the application super-admin may review every attempt."""
+    """Owners and trip admins may review every attempt in their group."""
 
-    return role_of(trip, viewer) in ("super_admin", "owner", "admin")
+    return role_of(trip, viewer) in ("owner", "admin")
 
 
 def can_initiate_upi_attempt(

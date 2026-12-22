@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Image } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { api, getToken, reportedReceiptUrl } from '../src/api';
+import { api, getToken, reportedPaymentProofImage, reportedReceiptUrl } from '../src/api';
 import { useAuth } from '../src/AuthContext';
 import { useCommunity } from '../src/CommunityProvider';
 import type { CommunityReportCase } from '../src/communitySafety';
@@ -39,7 +39,16 @@ function ReportCard({ item, refresh, request }: {
       onPress={() => { void getToken().then((token) => {
         if (token && mounted.current) { setError(null); setImage(reportedReceiptUrl(item.id, token)); }
       }); }} /> : null}
-    {image ? <Image accessibilityLabel="Reported receipt revision" source={{ uri: image }}
+    {item.target_type === 'payment_proof' ? <Button label="Inspect reported payment proof" variant="secondary"
+      onPress={() => {
+        setError(null);
+        void reportedPaymentProofImage(item.id).then(uri => {
+          if (mounted.current) setImage(uri);
+        }).catch(() => {
+          if (mounted.current) setError('The reported payment proof could not be loaded.');
+        });
+      }} /> : null}
+    {image ? <Image accessibilityLabel={item.target_type === 'payment_proof' ? 'Reported payment proof' : 'Reported receipt revision'} source={{ uri: image }}
       onError={() => { setImage(null); setError('The reported receipt revision could not be loaded. It may have been replaced or deleted. Retry or review the case through support.'); }}
       style={{ height: 260, width: '100%' }} resizeMode="contain" /> : null}
     <Input label="Moderation explanation" value={note} onChangeText={setNote} multiline maxLength={1000} />

@@ -7,6 +7,8 @@ def activated(trip):
 
 
 def reject_legacy_write(trip, *, code="settlement_client_upgrade_required"):
+    if trip.get("admin_deletion_id"):
+        raise HTTPException(404, "Group not found")
     if activated(trip):
         raise HTTPException(409, detail={"code": code,
             "message": "This group requires the reviewed settlement/correction workflow."})

@@ -489,7 +489,7 @@ export function useTripChat({
       reconnectTimer = null;
       closeSocket();
       updateConnection({ status, attempt, reason });
-      if (reason === 'permission_denied') {
+      if (reason === 'permission_denied' || reason === 'unavailable') {
         commitMessages(() => []);
         setUnreadCount(0);
       }

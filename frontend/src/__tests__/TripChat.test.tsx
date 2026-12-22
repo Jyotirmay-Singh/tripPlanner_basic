@@ -439,7 +439,7 @@ it('retries the existing queued row instead of creating another message', async 
   act(() => renderer.unmount());
 });
 
-it('lets an application admin moderate any persisted message and clear history', async () => {
+it('keeps history controls owner-only and offers report actions for other messages', async () => {
   const controller = baseController();
   let renderer: any;
   await act(async () => {
@@ -449,20 +449,13 @@ it('lets an application admin moderate any persisted message and clear history',
         controller={controller}
         currentUserId="application-admin"
         isOwner={false}
-        canModerateMessages
         canSend
       />,
     );
   });
 
   const otherMessage = renderer.root.findByProps({ testID: 'chat-message-m1' });
-  expect(otherMessage.props.disabled).toBe(false);
-  act(() => otherMessage.props.onPress());
-  const actions = renderer.root.findByProps({ testID: 'chat-message-actions' });
-  expect(actions.props.visible).toBe(true);
-  expect(actions.props.title).toBe('Message options');
-  act(() => actions.props.actions[0].onPress());
-  expect(renderer.root.findByType(TextInput).props.value).toBe('Landing at eight');
-  expect(renderer.root.findByProps({ testID: 'chat-owner-options' })).toBeTruthy();
+  expect(otherMessage.props.disabled).toBe(true);
+  expect(renderer.root.findAllByProps({ testID: 'chat-owner-options' })).toHaveLength(0);
   act(() => renderer.unmount());
 });

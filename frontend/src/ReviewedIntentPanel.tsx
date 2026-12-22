@@ -10,6 +10,7 @@ import { copyUpiId, copyAndLaunchUpiApp, discoverUpiApps, type UpiApp } from './
 import T from './T';
 import Button from './ui/Button';
 import Input from './ui/Input';
+import PaymentProofButton from './PaymentProofButton';
 import { SPACING } from './theme';
 import { validateTransactionReference } from './payments';
 import useReviewedRecovery from './useReviewedRecovery';
@@ -193,6 +194,11 @@ export default function ReviewedIntentPanel({ trip, row: initialRow, accountId, 
         : leg.receipt_status === 'initiated' ? 'Payment started; receipt not confirmed.'
         : leg.receipt_status === 'awaiting_review' ? 'Awaiting approval; the receiver must confirm receipt.'
         : 'Needs review; no new payment is authorized by this report.'}</T>
+      {live && leg.payment_attempt_id && ['awaiting_review', 'disputed', 'rejected', 'approved'].includes(leg.receipt_status)
+        && (isAdmin || mine.includes(leg.actual_payer_person_id) || mine.includes(leg.actual_receiver_person_id)
+          || canRecordPayment(trip, leg.to_member_id, accountId,
+            trip.members.map(wallet => ({ ...wallet, family_member_user_ids: wallet.family_member_user_ids ?? undefined }))))
+        ? <PaymentProofButton tripId={trip.id} kind="attempt" sourceId={leg.payment_attempt_id} /> : null}
       {live && !retry && !recovery.pending && (mine.includes(leg.actual_payer_person_id) || mayReport(leg.to_member_id))
         && ['initiated', 'expired', 'canceled'].includes(leg.receipt_status) && !['applied', 'reversed'].includes(row.allocation_status) && <>
         {mine.includes(leg.actual_payer_person_id) && row.method === 'upi' && !terminal && row.status !== 'needs_review' && <>

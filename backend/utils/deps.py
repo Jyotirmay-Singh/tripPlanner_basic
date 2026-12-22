@@ -5,7 +5,7 @@ from fastapi import Depends, HTTPException, Header
 from database import db
 from services.invites import TRIP_PUBLIC_PROJECTION
 from utils.display_names import account_display_name
-from utils.permissions import role_of, can_record_payment, can_modify_expense, is_super_admin, viewer_id
+from utils.permissions import role_of, can_record_payment, can_modify_expense, can_view, is_super_admin
 from utils.security import decode_token, validate_session
 
 
@@ -40,10 +40,9 @@ async def require_community_account(user=Depends(get_current_user)) -> None:
 async def _trip_or_404(trip_id: str, viewer, *, include_invite_history: bool = False) -> dict:
     projection = {"_id": 0} if include_invite_history else TRIP_PUBLIC_PROJECTION
     trip = await db.trips.find_one({"id": trip_id}, projection)
-    if not trip:
+    if not trip or trip.get("admin_deletion_id"):
         raise HTTPException(404, "Group not found")
-    user_id = viewer_id(viewer)
-    if not is_super_admin(viewer) and user_id not in trip.get("user_ids", []):
+    if not can_view(trip, viewer):
         raise HTTPException(403, "Not a member of this group")
     trip.setdefault("simplify_debts", True)
     return trip
@@ -51,7 +50,7 @@ async def _trip_or_404(trip_id: str, viewer, *, include_invite_history: bool = F
 
 def is_trip_admin(trip: dict, viewer) -> bool:
     # Owner is always seeded into admin_ids; role_of treats owner as admin-or-above.
-    return role_of(trip, viewer) in ("super_admin", "owner", "admin")
+    return role_of(trip, viewer) in ("owner", "admin")
 
 
 async def _trip_admin_or_403(trip_id: str, viewer) -> dict:
@@ -65,7 +64,7 @@ async def _trip_owner_or_403(
     trip_id: str, viewer, *, denial_message: str = "You don’t have permission to perform this action."
 ) -> dict:
     trip = await _trip_or_404(trip_id, viewer)
-    if role_of(trip, viewer) not in ("super_admin", "owner"):
+    if role_of(trip, viewer) != "owner":
         raise HTTPException(403, denial_message)
     return trip
 

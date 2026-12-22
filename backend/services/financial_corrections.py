@@ -17,6 +17,7 @@ from services.expense_coverage import build_coverage_snapshot
 from services.expense_conversion import (convert_expense, locked_exact_reallocation_update,
     serialize_bson, stored_original_amount, stored_original_currency, stored_original_custom_amounts)
 from services.financial_ledger import financial_record, versioned_revision
+from services.group_history import public_group_action
 from services.ledger_snapshot import load_ledger
 from services.settlement_engine import SCALE, to_scaled
 from services.trip_activity import with_trip_activity
@@ -24,7 +25,7 @@ from services.trip_deletion import require_trip_deletion_allowed
 from utils.common import now_utc
 from utils.permissions import role_of, can_record_payment, can_modify_expense
 
-ADMIN = {"owner", "admin", "super_admin"}
+ADMIN = {"owner", "admin"}
 INDEXES = {
     "financial_correction_previews": [("correction_preview_id", [("id", 1)], True)],
     "financial_corrections": [("correction_id", [("id", 1)], True),
@@ -154,13 +155,18 @@ def basis(ledger):
     return build_coverage_snapshot(clone, infer_history=False).snapshot_id
 
 
-def public(row):
-    return serialize_bson({key: deepcopy(row.get(key)) for key in (
+def public(row, trip):
+    response = {key: deepcopy(row.get(key)) for key in (
         "id", "trip_id", "operation", "target_id", "reason", "status", "version", "plan_hash",
         "created_at", "created_by", "effects", "required_person_ids", "requires_admin",
         "review_reasons", "applied_at", "reverses_correction_id")}
-        | {"approvals": [{key: value for key, value in approval.items() if key != "account_id_snapshot"}
-                         for approval in row.get("approvals", [])]})
+    if response["created_by"] not in (trip.get("user_ids") or []):
+        response["created_by"] = None
+    response["approvals"] = [
+        {key: value for key, value in public_group_action(approval).items() if key != "account_id_snapshot"}
+        for approval in row.get("approvals", [])
+    ]
+    return serialize_bson(response)
 
 
 async def expense_candidate(trip, actor, expense, changes, members):
@@ -371,12 +377,12 @@ async def plan(trip, actor, ledger, body, operation_id, at, *, session=None):
         validate_roster(trip, new_members)
         requires_admin = False
     elif body.operation == "archive_trip":
-        if role_of(trip, actor) not in {"owner", "super_admin"} or body.target_id != trip["id"] or body.changes:
+        if role_of(trip, actor) != "owner" or body.target_id != trip["id"] or body.changes:
             raise workflow.error("insufficient_authority", 403)
         require_trip_deletion_allowed(ledger, actor)
         trip_change = {"before": {"archived_at": trip.get("archived_at")}, "after": {"archived_at": at}}
     elif body.operation in {"grant_admin", "revoke_admin", "transfer_owner"}:
-        if role_of(trip, actor) not in {"owner", "super_admin"} or body.changes:
+        if role_of(trip, actor) != "owner" or body.changes:
             raise workflow.error("insufficient_authority", 403)
         if body.target_id not in trip.get("user_ids", []) or body.target_id not in set(_accounts(trip).values()):
             raise CoverageError("current_person_link_required")
@@ -497,7 +503,7 @@ async def apply(trip, actor, correction, session):
                        for a in correction["approvals"]):
                 return False
     event = deepcopy(plan_doc["event"])
-    if (event.get("access_change") or event.get("trip_change")) and role_of(trip, actor) not in {"owner", "super_admin"}:
+    if (event.get("access_change") or event.get("trip_change")) and role_of(trip, actor) != "owner":
         raise workflow.error("insufficient_authority", 403)
     event.update(sequence=trip.get("version", 0) + 1, proposal_id=correction["id"],
                  approval_evidence=deepcopy(correction["approvals"]))
@@ -587,7 +593,7 @@ async def mutate(trip_id, body, user, operation, callback, binding=None, *, requ
         from services.push_notifications import enqueue_notification_event
         await enqueue_notification_event(event_type="financial_review.updated", source_id=row["id"],
             trip_id=trip_id, actor_user_id=actor["id"], event_id=action_id, session=session)
-        response = public(row)
+        response = public(row, trip)
         await db.payment_mutation_receipts.insert_one({**key, "trip_id": trip_id, "fingerprint": request_hash,
             "response": response, "created_at": now_utc().isoformat()}, session=session)
         return response
@@ -686,11 +692,11 @@ async def history(trip_id, user, correction_id=None):
             raise workflow.error("correction_not_found", 404)
         responses = []
         for row in rows:
-            response = public(row)
+            response = public(row, trip)
             if correction_id:
                 actions = await db.financial_correction_actions.find({"trip_id": trip_id, "correction_id": row["id"]},
                     {"_id": 0}, session=session).sort("created_at", 1).to_list(None)
-                response["action_history"] = actions
+                response["action_history"] = [public_group_action(action) for action in actions]
                 if actor["id"] == row["created_by"] or role_of(trip, actor) in ADMIN:
                     original = await db.financial_correction_previews.find_one({"id": row["plan"]["event"]["id"], "trip_id": trip_id},
                         {"_id": 0, "request": 1}, session=session)

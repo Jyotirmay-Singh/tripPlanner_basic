@@ -18,7 +18,7 @@ from services.coverage_allocations import plan_direct_allocations
 from services.coverage_support import CoverageError, fingerprint
 from services.expense_coverage import build_coverage_snapshot
 from services.ledger_snapshot import LedgerSnapshot
-from services.trip_deletion import require_trip_deletion_allowed
+from services.trip_deletion import require_trip_deletion_allowed, trip_is_settled
 from tests.test_expense_coverage import applied, expense, ledger, share, trip
 from tests.test_financial_corrections import planned, version_two
 from utils import deps
@@ -51,7 +51,7 @@ def covered_ledger():
     (True, OWNER, None),
     (False, OWNER, 409),
     (True, APPLICATION_ADMIN, 403),
-    (False, APPLICATION_ADMIN, None),
+    (False, APPLICATION_ADMIN, 403),
     (True, {"id": "group-admin"}, 403),
     (False, {"id": "group-admin"}, 403),
     (True, {"id": "u_b"}, 403),
@@ -80,7 +80,13 @@ def test_deletion_permission_matrix(settled, viewer, status):
 def test_application_admin_can_delete_their_own_group(settled):
     data = deletion_ledger(None if settled else 100)
     data.trip["owner_id"] = APPLICATION_ADMIN["id"]
-    require_trip_deletion_allowed(data, APPLICATION_ADMIN)
+    data.trip["user_ids"].append(APPLICATION_ADMIN["id"])
+    if settled:
+        require_trip_deletion_allowed(data, APPLICATION_ADMIN)
+    else:
+        with pytest.raises(HTTPException) as error:
+            require_trip_deletion_allowed(data, APPLICATION_ADMIN)
+        assert error.value.status_code == 409
 
 
 @pytest.mark.parametrize("viewer_id", ["u_b", "group-admin"])
@@ -151,7 +157,7 @@ def test_legacy_pending_payment_keeps_group_unsettled(collection, row, expense_a
     with pytest.raises(HTTPException) as error:
         require_trip_deletion_allowed(data, OWNER)
     assert error.value.status_code == 409
-    require_trip_deletion_allowed(data, APPLICATION_ADMIN)
+    assert not trip_is_settled(data)
 
 
 def test_direct_debt_cycle_is_unsettled_despite_zero_net_balances():
@@ -166,7 +172,7 @@ def test_direct_debt_cycle_is_unsettled_despite_zero_net_balances():
     with pytest.raises(HTTPException) as error:
         require_trip_deletion_allowed(data, OWNER)
     assert error.value.status_code == 409
-    require_trip_deletion_allowed(data, APPLICATION_ADMIN)
+    assert not trip_is_settled(data)
 
 
 def test_reviewed_group_with_open_shares_is_unsettled_despite_zero_net():
@@ -174,7 +180,7 @@ def test_reviewed_group_with_open_shares_is_unsettled_despite_zero_net():
     with pytest.raises(HTTPException) as error:
         require_trip_deletion_allowed(data, OWNER)
     assert error.value.status_code == 409
-    require_trip_deletion_allowed(data, APPLICATION_ADMIN)
+    assert not trip_is_settled(data)
 
 
 def test_reviewed_settled_group_can_be_archived_by_its_owner(monkeypatch):
@@ -222,7 +228,7 @@ def test_pending_payment_report_keeps_reviewed_group_unsettled():
     with pytest.raises(HTTPException) as error:
         require_trip_deletion_allowed(data, OWNER)
     assert error.value.status_code == 409
-    require_trip_deletion_allowed(data, APPLICATION_ADMIN)
+    assert not trip_is_settled(data)
 
 
 def test_reviewed_archive_preview_rejects_unsettled_owner():
@@ -251,8 +257,8 @@ def test_reviewed_archive_requires_financial_work_to_clear_even_with_zero_transf
     assert error.value.detail == UNSETTLED_MESSAGE
 
 
-@pytest.mark.parametrize("settled,status", [(False, None), (True, 403)])
-def test_reviewed_archive_preview_checks_application_admin(settled, status):
+@pytest.mark.parametrize("settled", [False, True])
+def test_reviewed_archive_requires_ordinary_group_ownership(settled):
     data = covered_ledger() if settled else version_two(ledger())
     current = build_coverage_snapshot(data, infer_history=False)
     body = CorrectionPreview(expected_snapshot_id=current.snapshot_id, operation="archive_trip",
@@ -260,12 +266,9 @@ def test_reviewed_archive_preview_checks_application_admin(settled, status):
     operation = financial_corrections.plan(
         data.trip, APPLICATION_ADMIN, data, body, "deletion", now_utc().isoformat(),
     )
-    if status is None:
-        assert asyncio.run(operation)["event"]["trip_change"]
-    else:
-        with pytest.raises(HTTPException) as error:
-            asyncio.run(operation)
-        assert error.value.status_code == status
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(operation)
+    assert error.value.status_code == 403
 
 
 @pytest.mark.parametrize("settled,viewer,status", [
@@ -354,13 +357,13 @@ def test_rounding_only_deletion_rechecks_ownership_in_the_ledger(monkeypatch):
     assert database.mock_calls == []
 
 
-@pytest.mark.parametrize("expense_amount,viewer", [(None, OWNER), ("0.49", OWNER), (100, APPLICATION_ADMIN)])
+@pytest.mark.parametrize("expense_amount,viewer", [(None, OWNER), ("0.49", OWNER)])
 @pytest.mark.parametrize("session", [None, "deletion-session"])
 def test_permitted_deletion_checks_snapshot_and_cleans_group(monkeypatch, expense_amount, viewer, session):
     data = deletion_ledger(expense_amount)
     data.trip["version"] = 7
     names = (
-        "expenses", "settlements", "payments", "payment_attempts", "join_requests",
+        "expenses", "settlements", "payments", "payment_attempts", "payment_proofs", "join_requests",
         "notification_outbox", "chat_messages", "chat_reads", "chat_counters",
     )
     collections = {name: SimpleNamespace(delete_many=AsyncMock()) for name in names}

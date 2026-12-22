@@ -44,7 +44,6 @@ type Props = {
   controller: TripChatController;
   currentUserId?: string;
   isOwner: boolean;
-  canModerateMessages?: boolean;
   canSend: boolean;
   focusMessageId?: string;
   tripId?: string;
@@ -67,7 +66,6 @@ export default function TripChat({
   controller,
   currentUserId,
   isOwner,
-  canModerateMessages = false,
   canSend,
   focusMessageId,
   tripId,
@@ -99,15 +97,13 @@ export default function TripChat({
     || connection.status === 'permission_denied'
     || permanentlyUnavailable;
   const composerEnabled = canSend && !composerBlocked;
-  const canManageHistory = isOwner || canModerateMessages;
+  const canManageHistory = isOwner;
   const canManuallyReconnect = connection.status === 'reconnecting'
     || (connection.status === 'unavailable' && connection.attempt > 0);
   const connectionDescription = (() => {
     switch (connection.status) {
       case 'connecting': return 'Connecting to the group conversation.';
-      case 'connected': return canModerateMessages
-        ? 'Group support access is active. Group members can continue using this conversation.'
-        : null;
+      case 'connected': return null;
       case 'reconnecting': return 'Connection interrupted. Messages remain available while chat reconnects.';
       case 'offline': return 'You are offline. Unsent messages stay on this device for retry.';
       case 'authentication_required': return 'Sign in again to continue using Group chat.';
@@ -258,7 +254,7 @@ export default function TripChat({
 
   const renderMessage = ({ item, index }: { item: LocalChatMessage; index: number }) => {
     const mine = item.sender_user_id === currentUserId;
-    const canManageMessage = !item.deleted_at && !item.delivery && (mine || canModerateMessages);
+    const canManageMessage = !item.deleted_at && !item.delivery && mine;
     const canOpenActions = canManageMessage || (!!tripId && !item.delivery && !item.deleted_at);
     const previous = controller.messages[index - 1];
     const showDate = !previous || chatDateKey(previous.created_at) !== chatDateKey(item.created_at);
@@ -583,7 +579,7 @@ export default function TripChat({
         onClose={() => setSelected(null)}
         title={selected?.sender_user_id === currentUserId ? 'Your message' : 'Message options'}
         actions={[
-          ...(selected?.sender_user_id === currentUserId || canModerateMessages ? [
+          ...(selected?.sender_user_id === currentUserId ? [
             { label: 'Edit message', icon: 'pencil', onPress: startEdit },
             {
             label: 'Delete message', icon: 'trash', variant: 'destructive',
@@ -597,7 +593,7 @@ export default function TripChat({
             { label: 'Report message', icon: 'shield', onPress: () => {
               setReportTarget({ target_type: 'message', target_id: selected.id }); setSelected(null);
             } },
-            ...(selected.sender_user_id !== currentUserId ? [
+            ...(selected.sender_user_id !== currentUserId && selected.sender_user_id !== 'service' ? [
               { label: 'Report person', icon: 'user', onPress: () => {
                 setReportTarget({ target_type: 'user', target_id: selected.sender_user_id }); setSelected(null);
               } },

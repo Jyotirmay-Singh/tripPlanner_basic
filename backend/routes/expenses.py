@@ -43,7 +43,7 @@ from utils.money_policy import (
     amount_rounds_to_zero_detail,
     whole_money,
 )
-from utils.permissions import is_super_admin
+from utils.permissions import can_view
 from services.trip_activity import activity_timestamp, touch_trip_activity_safely, with_trip_activity
 
 router = APIRouter()
@@ -231,7 +231,7 @@ async def _create_retryable_expense(trip_id, body, user, doc, converted, force,
         live_trip = await db.trips.find_one({"id": trip_id}, {"_id": 0}, session=session)
         if live_trip is None:
             raise HTTPException(404, "Group not found")
-        if not is_super_admin(user) and user["id"] not in live_trip.get("user_ids", []):
+        if not can_view(live_trip, user):
             raise HTTPException(403, "Not a member of this group")
         if activated(live_trip):
             from services import settlement_intents as workflow
@@ -273,8 +273,6 @@ async def _create_retryable_expense(trip_id, body, user, doc, converted, force,
         )
         actor = resolve_chat_sender(live_trip, user["id"])
         actor_name = actor.get("sender_name") if actor else None
-        if not actor_name and is_super_admin(user):
-            actor_name = SERVICE_DISPLAY_NAME
         await enqueue_notification_event(
             event_type="expense.created", source_id=doc["id"], trip_id=trip_id,
             actor_user_id=user["id"], actor_name=actor_name,
@@ -420,8 +418,6 @@ async def add_expense(trip_id: str, body: ExpenseIn, background_tasks: Backgroun
     )
     actor = resolve_chat_sender(trip, user["id"])
     actor_name = actor.get("sender_name") if actor else None
-    if not actor_name and is_super_admin(user):
-        actor_name = SERVICE_DISPLAY_NAME
     description = (body.description or "").strip()
     expense_heading = description or body.category
     await enqueue_notification_event(

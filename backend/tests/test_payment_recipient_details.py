@@ -266,9 +266,8 @@ def test_unlinked_individual_is_returned_as_unavailable_without_a_user_query(mon
 @pytest.mark.parametrize("user", [
     {"id": "owner-user"},
     {"id": "admin-user"},
-    {"id": "root", "email": SUPER_ADMIN_EMAIL, "role": "super_admin"},
 ])
-def test_owner_admin_and_super_admin_may_inspect_an_active_pair(user, monkeypatch):
+def test_owner_and_group_admin_may_inspect_an_active_pair(user, monkeypatch):
     _install_route_state(monkeypatch, profiles=[{"id": "recipient-user"}])
 
     result = _lookup(user)
@@ -276,14 +275,16 @@ def test_owner_admin_and_super_admin_may_inspect_an_active_pair(user, monkeypatc
     assert result["to_member_id"] == "recipient"
 
 
-@pytest.mark.parametrize("user_id", ["recipient-user", "bystander-user"])
-def test_recipient_and_unrelated_trip_member_are_denied_before_private_lookup(
-    user_id, monkeypatch,
-):
+@pytest.mark.parametrize("user", [
+    {"id": "recipient-user"},
+    {"id": "bystander-user"},
+    {"id": "root", "email": SUPER_ADMIN_EMAIL, "role": "super_admin"},
+])
+def test_users_without_pair_access_are_denied_before_private_lookup(user, monkeypatch):
     fake_db, _guard, balances = _install_route_state(monkeypatch)
 
     with pytest.raises(HTTPException) as error:
-        _lookup({"id": user_id})
+        _lookup(user)
 
     assert error.value.status_code == 403
     balances.assert_not_awaited()

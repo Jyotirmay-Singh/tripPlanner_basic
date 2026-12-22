@@ -5,11 +5,15 @@ import json
 import re
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from database import db
+from services.admin_audit import record_admin_action
+from services.admin_trip_removal import (
+    ConfirmGroupDeletion, confirm_group_deletion, preview_group_deletion, retry_group_deletion,
+)
 from services.money_audit import serialize_money_audit_value
-from utils.deps import require_super_admin
+from utils.deps import is_trip_admin, require_super_admin
 
 
 router = APIRouter(prefix="/admin", tags=["application-admin"])
@@ -46,16 +50,44 @@ def _after_cursor(cursor: tuple[str, str], created_at_field: str = "created_at")
     ]}
 
 
-def _owner_lookup() -> list[dict]:
+def _creator_lookup() -> list[dict]:
     return [
         {"$lookup": {
-            "from": "users",
-            "localField": "owner_id",
-            "foreignField": "id",
-            "as": "owner_rows",
+            "from": "admin_audit_logs",
+            "localField": "id",
+            "foreignField": "trip_id",
+            "pipeline": [{"$match": {"action": "trip.created"}},
+                         {"$sort": {"created_at": 1}}, {"$limit": 1},
+                         {"$project": {"_id": 0, "actor_user_id": 1}}],
+            "as": "creation_event",
         }},
-        {"$set": {"owner": {"$arrayElemAt": ["$owner_rows", 0]}}},
+        {"$set": {"_creator_id": {"$ifNull": [
+            "$creator_id", {"$arrayElemAt": ["$creation_event.actor_user_id", 0]},
+        ]}}},
+        {"$lookup": {
+            "from": "users",
+            "localField": "_creator_id",
+            "foreignField": "id",
+            "pipeline": [{"$project": {"_id": 0, "name": 1}}],
+            "as": "creator_rows",
+        }},
+        {"$set": {"creator_name": {"$ifNull": [{"$arrayElemAt": ["$creator_rows.name", 0]}, None]}}},
     ]
+
+
+def _count_lookup(collection: str, target: str, match: dict, *, limit: int | None = None) -> dict:
+    pipeline = [{"$match": match}]
+    if limit:
+        pipeline.append({"$limit": limit})
+    pipeline.append({"$count": "count"})
+    return {"$lookup": {
+        "from": collection,
+        "localField": "id",
+        "foreignField": "trip_id",
+        "let": {"chat_cutoff": {"$ifNull": [{"$arrayElemAt": ["$chat_state.cleared_through_sequence", 0]}, 0]}},
+        "pipeline": pipeline,
+        "as": target,
+    }}
 
 
 @router.get("/trips")
@@ -66,7 +98,7 @@ async def list_all_trips(
     _admin=Depends(require_super_admin),
 ):
     decoded = _decode_cursor(cursor)
-    pipeline: list[dict] = _owner_lookup()
+    pipeline: list[dict] = _creator_lookup()
     # Legacy trips may predate created_at. Give them a stable final page instead of dropping
     # them when a cursor predicate is applied.
     pipeline.append({"$set": {
@@ -79,9 +111,7 @@ async def list_all_trips(
         regex = {"$regex": re.escape(term), "$options": "i"}
         pipeline.append({"$match": {"$or": [
             {"name": regex},
-            {"code": regex},
-            {"owner.email": regex},
-            {"owner.name": regex},
+            {"creator_name": regex},
         ]}})
 
     total_pipeline = [*pipeline, {"$count": "count"}]
@@ -95,36 +125,97 @@ async def list_all_trips(
         {"$limit": limit + 1},
         {"$lookup": {
             "from": "expenses",
-            "let": {"trip_id": "$id"},
+            "localField": "id",
+            "foreignField": "trip_id",
             "pipeline": [
-                {"$match": {"$expr": {"$eq": ["$trip_id", "$$trip_id"]}}},
-                {"$group": {"_id": None, "count": {"$sum": 1}, "net_spend": {"$sum": "$amount"}}},
+                {"$match": {"deleted_at": None}},
+                {"$lookup": {
+                    "from": "community_hidden_receipts",
+                    "localField": "id",
+                    "foreignField": "expense_id",
+                    "let": {"trip": "$trip_id", "revision": {"$ifNull": ["$receipt_id", "legacy"]}},
+                    "pipeline": [{"$match": {"$expr": {"$and": [
+                        {"$eq": ["$trip_id", "$$trip"]}, {"$eq": ["$revision", "$$revision"]},
+                    ]}}}, {"$limit": 1}, {"$project": {"_id": 1}}],
+                    "as": "_hidden",
+                }},
+                {"$group": {"_id": None, "count": {"$sum": 1}, "receipts": {"$sum": {"$cond": [
+                    {"$and": [
+                        {"$not": [{"$ifNull": ["$receipt_hidden_at", False]}]},
+                        {"$eq": [{"$size": "$_hidden"}, 0]},
+                        {"$or": [
+                            {"$ne": [{"$ifNull": ["$receipt_id", ""]}, ""]},
+                            {"$ne": [{"$ifNull": ["$receipt_base64", ""]}, ""]},
+                        ]},
+                    ]},
+                    1, 0,
+                ]}}}},
             ],
             "as": "expense_metrics",
+        }},
+        {"$lookup": {
+            "from": "chat_counters", "localField": "id", "foreignField": "trip_id",
+            "pipeline": [{"$project": {"_id": 0, "cleared_through_sequence": 1}}],
+            "as": "chat_state",
+        }},
+        _count_lookup("chat_messages", "chat_metrics", {
+            "deleted_at": None, "$expr": {"$gt": ["$sequence", "$$chat_cutoff"]},
+        }, limit=1000),
+        {"$lookup": {
+            "from": "payment_proofs", "localField": "id", "foreignField": "trip_id",
+            "pipeline": [
+                {"$match": {"hidden_at": None}},
+                {"$lookup": {
+                    "from": "payments", "localField": "source_id", "foreignField": "id",
+                    "pipeline": [{"$match": {"deleted_at": None}}, {"$project": {"_id": 1}}],
+                    "as": "_payments",
+                }},
+                {"$lookup": {
+                    "from": "payment_attempts", "localField": "source_id", "foreignField": "id",
+                    "pipeline": [{"$match": {"status": {"$ne": "voided"}}}, {"$project": {"_id": 1}}],
+                    "as": "_attempts",
+                }},
+                {"$match": {"$or": [
+                    {"kind": "payment", "_payments.0": {"$exists": True}},
+                    {"kind": "attempt", "_attempts.0": {"$exists": True}},
+                ]}},
+                {"$count": "count"},
+            ],
+            "as": "proof_metrics",
         }},
         {"$project": {
             "_id": 0,
             "id": 1,
             "name": 1,
-            "code": 1,
-            "start_date": 1,
-            "end_date": 1,
-            "travel_date": 1,
-            "currency": 1,
-            "budget": 1,
+            "creator_name": 1,
             "created_at": "$_admin_created_at",
-            "owner": {
-                "id": "$owner.id",
-                "name": "$owner.name",
-                "email": "$owner.email",
-            },
-            "member_count": {"$size": {"$ifNull": ["$members", []]}},
+            "last_activity_at": {"$ifNull": ["$last_activity_at", None]},
+            "status": {"$switch": {"branches": [
+                {"case": {"$ifNull": ["$admin_deletion_id", False]}, "then": "deleting"},
+                {"case": {"$ifNull": ["$archived_at", False]}, "then": "archived"},
+            ], "default": "active"}},
+            "member_count": {"$sum": {"$map": {
+                "input": {"$ifNull": ["$members", []]},
+                "as": "member",
+                "in": {"$cond": [
+                    {"$eq": ["$$member.kind", "family"]},
+                    {"$size": {"$ifNull": ["$$member.family_members", []]}},
+                    1,
+                ]},
+            }}},
             "expense_count": {"$ifNull": [
                 {"$arrayElemAt": ["$expense_metrics.count", 0]}, 0,
             ]},
-            "net_spend": {"$ifNull": [
-                {"$arrayElemAt": ["$expense_metrics.net_spend", 0]}, 0,
-            ]},
+            "receipt_count": {"$ifNull": [{"$arrayElemAt": ["$expense_metrics.receipts", 0]}, 0]},
+            "payment_proof_count": {"$ifNull": [{"$arrayElemAt": ["$proof_metrics.count", 0]}, 0]},
+            "chat_bucket": {"$let": {
+                "vars": {"count": {"$ifNull": [{"$arrayElemAt": ["$chat_metrics.count", 0]}, 0]}},
+                "in": {"$switch": {"branches": [
+                    {"case": {"$eq": ["$$count", 0]}, "then": "0"},
+                    {"case": {"$lt": ["$$count", 100]}, "then": "1–99"},
+                    {"case": {"$lt": ["$$count", 1000]}, "then": "100–999"},
+                ], "default": "1,000+"}},
+            }},
         }},
     ])
     rows = await db.trips.aggregate(pipeline).to_list(limit + 1)
@@ -135,6 +226,34 @@ async def list_all_trips(
         "total": total,
         "next_cursor": _encode_cursor(items[-1]) if has_more and items else None,
     }
+
+
+@router.post("/trips/{trip_id}/joining-code")
+async def reveal_joining_code(trip_id: str, response: Response, admin=Depends(require_super_admin)):
+    trip = await db.trips.find_one(
+        {"id": trip_id, "admin_deletion_id": {"$exists": False}},
+        {"_id": 0, "id": 1, "name": 1, "code": 1},
+    )
+    if not trip or not trip.get("code"):
+        raise HTTPException(404, "Joining code unavailable")
+    await record_admin_action(admin, "trip.joining_code_revealed", trip=trip, required=True)
+    response.headers["Cache-Control"] = "no-store"
+    return {"code": trip["code"]}
+
+
+@router.post("/trips/{trip_id}/deletion/preview")
+async def preview_deletion(trip_id: str, admin=Depends(require_super_admin)):
+    return await preview_group_deletion(trip_id, admin)
+
+
+@router.post("/trips/{trip_id}/deletion")
+async def confirm_deletion(trip_id: str, body: ConfirmGroupDeletion, admin=Depends(require_super_admin)):
+    return await confirm_group_deletion(trip_id, body, admin)
+
+
+@router.post("/trips/{trip_id}/deletion/retry")
+async def retry_deletion(trip_id: str, admin=Depends(require_super_admin)):
+    return await retry_group_deletion(trip_id, admin)
 
 
 @router.get("/audit")
@@ -174,7 +293,7 @@ async def list_money_audit(
     record_type: Optional[str] = Query(default=None, max_length=32),
     _admin=Depends(require_super_admin),
 ):
-    """Immutable normalization/migration history plus private adjustment vectors."""
+    """Show financial evidence only for groups the operator actually belongs to."""
 
     allowed = {"normalization", "migration", "adjustment"}
     if record_type and record_type not in allowed:
@@ -226,11 +345,18 @@ async def list_money_audit(
     items = rows[:limit]
     trip_ids = sorted({row.get("trip_id") for row in items if row.get("trip_id")})
     trip_rows = await db.trips.find(
-        {"id": {"$in": trip_ids}}, {"_id": 0, "id": 1, "name": 1, "currency": 1}
+        {"id": {"$in": trip_ids}},
+        {"_id": 0, "id": 1, "name": 1, "currency": 1, "user_ids": 1,
+         "owner_id": 1, "admin_ids": 1, "admin_deletion_id": 1},
     ).to_list(None) if trip_ids else []
     trip_meta = {row["id"]: row for row in trip_rows}
-    for item in items:
+    for index, item in enumerate(items):
         meta = trip_meta.get(item.get("trip_id")) or {}
+        if not is_trip_admin(meta, _admin):
+            items[index] = {key: item[key] for key in (
+                "id", "record_type", "created_at", "trip_id", "policy_version",
+            ) if key in item} | {"trip_name": meta.get("name")}
+            continue
         item["trip_name"] = meta.get("name")
         item["currency"] = meta.get("currency")
     items = [serialize_money_audit_value(item) for item in items]

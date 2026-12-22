@@ -4,6 +4,7 @@ import { formatMoney } from './format';
 import { formatIST } from './istTime';
 import type { PaymentAttempt, PaymentAttemptRecipientUpdate, PaymentAttemptReviewOptions } from './payments';
 import T from './T';
+import PaymentProofButton from './PaymentProofButton';
 import { SPACING } from './theme';
 import { Button } from './ui';
 import Sheet from './ui/Sheet';
@@ -39,6 +40,9 @@ export default function PaymentReviewSheet({
           <T variant="h4">{attempt.from_name_snapshot} pays {attempt.to_name_snapshot}</T>
           <T muted>Reported outside Splitora · {money(attempt.inr_amount, 'INR')}</T>
         </View>
+        {attempt.awaiting_confirmation_at && attempt.status !== 'voided' ? (
+          <PaymentProofButton tripId={attempt.trip_id} kind="attempt" sourceId={attempt.id} />
+        ) : null}
         {loading && <T muted accessibilityLiveRegion="polite">Checking the current balance and recorded payments…</T>}
         {error && <T accessibilityLiveRegion="polite">{error}</T>}
         {!loading && !options && <Button label="Refresh review" variant="secondary" disabled={busy} onPress={onReload} />}

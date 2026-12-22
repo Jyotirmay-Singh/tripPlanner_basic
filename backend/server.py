@@ -14,7 +14,7 @@ from utils.members import demote_family_entity_email
 from utils.email_rules import is_allowed_email
 from utils.security import hash_secret
 from utils.emailer import sender_mode_summary
-from routes import auth, trips, join_requests, invites, members, expenses, balances, reports, meta, receipts, spend, payments, payment_attempts, chat, push, exchange_rates, admin, departure
+from routes import auth, trips, join_requests, invites, members, expenses, balances, reports, meta, receipts, spend, payments, payment_attempts, payment_proofs, chat, push, exchange_rates, admin, departure
 from services.push_notifications import start_push_dispatcher, stop_push_dispatcher
 from services.exchange_rates import start_exchange_rate_client, stop_exchange_rate_client
 from services.invites import retire_legacy_invites
@@ -190,6 +190,10 @@ async def lifespan(app: FastAPI):
     # Step 22: index GridFS receipt lookup/cleanup by the owning expense.
     await db["receipts.files"].create_index("metadata.expense_id")
     await db["receipts.files"].create_index("metadata.trip_id")
+    await db["receipts.files"].create_index(
+        "uploadDate", name="pending_proof_upload_date",
+        partialFilterExpression={"metadata.pending_payment_proof": True},
+    )
     # Phase 9: hashed/typed email tokens (verify-email + reset-password). Unique by hash;
     # TTL index purges expired rows (expireAfterSeconds=0 => delete once expires_at passes).
     await db.auth_tokens.create_index("token_hash", unique=True)
@@ -199,6 +203,13 @@ async def lifespan(app: FastAPI):
     await db.admin_audit_logs.create_index("id", unique=True)
     await db.admin_audit_logs.create_index([("created_at", -1), ("id", -1)])
     await db.admin_audit_logs.create_index([("trip_id", 1), ("created_at", -1)])
+    await db.admin_group_delete_reviews.create_index("id", unique=True)
+    await db.admin_group_delete_reviews.create_index("expires_at", expireAfterSeconds=0)
+    await db.admin_group_delete_reviews.create_index("trip_id")
+    await db.community_reports.create_index([("trip_id", 1), ("status", 1)])
+    await db.payment_proofs.create_index([("trip_id", 1), ("kind", 1), ("source_id", 1)], unique=True)
+    await db.payment_proofs.create_index("id", unique=True)
+    await db.payment_proofs.create_index("file_id")
     await db.money_normalization_audits.create_index("id", unique=True)
     await db.money_normalization_audits.create_index([("trip_id", 1), ("created_at", -1)])
     await db.money_migration_audits.create_index("id", unique=True)
@@ -328,7 +339,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Splitora", lifespan=lifespan)
 api = APIRouter(prefix="/api")
 
-for module in (auth, departure, meta, admin, community, invites, reports, receipts, chat):
+for module in (auth, departure, meta, admin, community, invites, reports, receipts, payment_proofs, chat):
     api.include_router(module.router)
 for module in (trips, join_requests, members, expenses, balances, spend, payments,
                payment_attempts, push, exchange_rates, expense_settlement):

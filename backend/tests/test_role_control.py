@@ -58,7 +58,8 @@ class TestRoleMatrix:
     def test_role_of_legacy_doc_missing_keys(self):
         # Documents missing owner_id/admin_ids/user_ids must not raise.
         assert role_of({}, "anyone") is None
-        assert role_of({"owner_id": "x"}, "x") == "owner"
+        assert role_of({"owner_id": "x"}, "x") is None
+        assert role_of({"owner_id": "x", "user_ids": ["x"]}, "x") == "owner"
         assert role_of({"user_ids": ["m"]}, "m") == "member"
 
     def test_owner_or_admin_capabilities(self):

@@ -27,7 +27,7 @@ class LedgerSnapshot:
 async def load_ledger(trip_id: str, database, *, session=None, coverage=False, trip=None, effective=True) -> LedgerSnapshot:
     options = {"session": session} if session is not None else {}
     trip = trip or await database.trips.find_one({"id": trip_id}, {"_id": 0}, **options)
-    if not trip:
+    if not trip or trip.get("admin_deletion_id"):
         from fastapi import HTTPException
         raise HTTPException(404, "Group not found")
     if effective and trip.get("expense_settlement_schema_version", 1) not in {1, 2}:

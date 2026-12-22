@@ -63,9 +63,9 @@ def test_only_exact_promoted_identity_is_super_admin(viewer):
     assert is_super_admin(viewer) is False
 
 
-def test_super_admin_has_every_trip_scoped_capability_without_membership():
+def test_application_admin_uses_their_actual_group_role():
     assert is_super_admin(SUPER_ADMIN) is True
-    assert role_of(TRIP, SUPER_ADMIN) == "super_admin"
+    assert role_of(TRIP, SUPER_ADMIN) is None
     for capability in (
         can_view,
         can_manage_members,
@@ -75,8 +75,11 @@ def test_super_admin_has_every_trip_scoped_capability_without_membership():
         can_transfer_ownership,
         can_delete_trip,
     ):
-        assert capability(TRIP, SUPER_ADMIN) is True
-    assert can_record_payment(TRIP, "member-row", SUPER_ADMIN) is True
+        assert capability(TRIP, SUPER_ADMIN) is False
+    assert can_record_payment(TRIP, "member-row", SUPER_ADMIN) is False
+    member_trip = {**TRIP, "user_ids": [*TRIP["user_ids"], SUPER_ADMIN["id"]]}
+    assert role_of(member_trip, SUPER_ADMIN) == "member"
+    assert not can_manage_members(member_trip, SUPER_ADMIN)
 
 
 def test_auth_payload_exposes_only_server_verified_super_admin_status():
@@ -91,11 +94,13 @@ def test_auth_payload_exposes_only_server_verified_super_admin_status():
     assert auth._user_payload({**privileged, "name": "Priya"})["name"] == "Priya"
 
 
-def test_trip_guard_allows_super_admin_but_still_rejects_normal_outsider(monkeypatch):
+def test_trip_guard_rejects_all_nonmembers(monkeypatch):
     collection = SimpleNamespace(find_one=AsyncMock(return_value=TRIP))
     monkeypatch.setattr(deps, "db", SimpleNamespace(trips=collection))
 
-    assert run(deps._trip_or_404("trip-1", SUPER_ADMIN)) == TRIP
+    with pytest.raises(HTTPException) as admin_error:
+        run(deps._trip_or_404("trip-1", SUPER_ADMIN))
+    assert admin_error.value.status_code == 403
     with pytest.raises(HTTPException) as error:
         run(deps._trip_or_404(
             "trip-1", {"id": "outsider", "email": "outsider@gmail.com", "role": "admin"}
@@ -231,6 +236,9 @@ def test_admin_trip_overview_returns_cursor_page_and_summary_pipeline(monkeypatc
     assert any("$lookup" in stage and stage["$lookup"].get("from") == "expenses"
                for stage in data_pipeline)
     assert {"$sort": {"_admin_created_at": -1, "id": -1}} in data_pipeline
+    projected = data_pipeline[-1]["$project"]
+    assert {"member_count", "receipt_count", "payment_proof_count", "chat_bucket"} <= projected.keys()
+    assert {"code", "owner", "budget", "net_spend"}.isdisjoint(projected)
 
 
 class _ChainCursor:
@@ -275,7 +283,8 @@ def test_money_audit_serializes_decimal_evidence_without_precision_loss(monkeypa
         }],
     }
     trips_collection = SimpleNamespace(find=lambda *_args, **_kwargs: _ChainCursor([
-        {"id": "trip-1", "name": "Audit trip", "currency": "INR"},
+        {"id": "trip-1", "name": "Audit trip", "currency": "INR",
+         "user_ids": [SUPER_ADMIN["id"]], "owner_id": SUPER_ADMIN["id"]},
     ]))
     monkeypatch.setattr(admin, "db", SimpleNamespace(
         money_normalization_audits=_AuditCollection([normalization]),
@@ -301,7 +310,7 @@ def test_money_audit_serializes_decimal_evidence_without_precision_loss(monkeypa
     assert item["changes"][0]["nested"] == {"source": "12.3400"}
 
 
-def test_money_audit_exposes_private_adjustment_vector_only_in_admin_feed(monkeypatch):
+def test_money_audit_redacts_private_adjustments_outside_group_role(monkeypatch):
     adjustment = {
         "trip_id": "trip-1",
         "policy_version": "whole_unit_v1",
@@ -328,7 +337,7 @@ def test_money_audit_exposes_private_adjustment_vector_only_in_admin_feed(monkey
 
     assert page["items"][0]["id"] == "adjustment:trip-1"
     assert page["items"][0]["record_type"] == "adjustment"
-    assert page["items"][0]["vector"] == {"a": "1", "b": "-1"}
+    assert "vector" not in page["items"][0]
 
 
 def test_trip_deletion_cleans_all_related_live_collections(monkeypatch):
@@ -342,6 +351,7 @@ def test_trip_deletion_cleans_all_related_live_collections(monkeypatch):
         "settlements",
         "payments",
         "payment_attempts",
+        "payment_proofs",
         "join_requests",
         "notification_outbox",
         "chat_messages",
@@ -379,7 +389,7 @@ def test_trip_deletion_cleans_all_related_live_collections(monkeypatch):
     audit.assert_awaited_once()
 
 
-def test_super_admin_can_moderate_another_users_chat_message(monkeypatch):
+def test_group_member_with_application_admin_role_cannot_edit_another_users_chat(monkeypatch):
     stored = {
         "id": "message-1",
         "trip_id": "trip-1",
@@ -402,17 +412,16 @@ def test_super_admin_can_moderate_another_users_chat_message(monkeypatch):
     audit = AsyncMock()
     monkeypatch.setattr(chat, "record_admin_action", audit)
 
-    result = run(chat.update_chat_message(
-        "trip-1", "message-1", chat.ChatMessagePatch(text="Moderated"), user=SUPER_ADMIN,
-    ))
+    with pytest.raises(HTTPException) as error:
+        run(chat.update_chat_message(
+            "trip-1", "message-1", chat.ChatMessagePatch(text="Moderated"), user=SUPER_ADMIN,
+        ))
+    assert error.value.status_code == 403
+    find_one_and_update.assert_not_awaited()
+    audit.assert_not_awaited()
 
-    assert result["text"] == "Moderated"
-    update_filter = find_one_and_update.await_args.args[0]
-    assert "sender_user_id" not in update_filter
-    audit.assert_awaited_once()
 
-
-def test_nonmember_super_admin_chat_uses_privileged_sender_identity(monkeypatch):
+def test_unlinked_application_admin_cannot_send_group_chat(monkeypatch):
     messages = SimpleNamespace(
         find_one=AsyncMock(return_value=None),
         insert_one=AsyncMock(),
@@ -437,23 +446,15 @@ def test_nonmember_super_admin_chat_uses_privileged_sender_identity(monkeypatch)
     audit = AsyncMock()
     monkeypatch.setattr(chat, "record_admin_action", audit)
 
-    result = run(chat.create_chat_message(
-        "trip-1",
-        chat.ChatMessageCreate(
-            client_message_id="12345678-1234-5678-1234-567812345678",
-            text="Administrative notice",
-        ),
-        BackgroundTasks(),
-        user=SUPER_ADMIN,
-    ))
-
-    stored = messages.insert_one.await_args.args[0]
-    assert stored["sender_name"] == "Splitora"
-    assert stored["sender_person_id"] == f"application-admin:{SUPER_ADMIN['id']}"
-    assert result["sender_name"] == "Splitora"
-    assert chat._broadcast.await_args.args[1]["data"]["sender_name"] == "Splitora"
-    assert chat.enqueue_notification_event.await_args.kwargs["sender_name"] == "Splitora"
-    audit.assert_awaited_once()
+    with pytest.raises(HTTPException) as error:
+        run(chat.create_chat_message(
+            "trip-1",
+            chat.ChatMessageCreate(client_message_id="12345678-1234-5678-1234-567812345678", text="Hello"),
+            BackgroundTasks(), user=SUPER_ADMIN,
+        ))
+    assert error.value.status_code == 409
+    messages.insert_one.assert_not_awaited()
+    audit.assert_not_awaited()
 
 
 def test_legacy_service_chat_identity_has_neutral_display():
@@ -489,7 +490,7 @@ class AdminAuthSocket:
         self.closed.append(code)
 
 
-def test_nonmember_super_admin_can_open_privileged_chat_websocket(monkeypatch):
+def test_nonmember_application_admin_cannot_open_group_chat_websocket(monkeypatch):
     socket = AdminAuthSocket()
     manager = SimpleNamespace(connect=AsyncMock(), disconnect=AsyncMock())
     users = SimpleNamespace(find_one=AsyncMock(return_value=SUPER_ADMIN))
@@ -502,8 +503,6 @@ def test_nonmember_super_admin_can_open_privileged_chat_websocket(monkeypatch):
 
     run(chat.chat_websocket(socket, "trip-1"))
 
-    assert socket.sent == [{"type": "ready"}]
-    manager.connect.assert_awaited_once_with(
-        "trip-1", SUPER_ADMIN["id"], socket, privileged=True,
-    )
-    manager.disconnect.assert_awaited_once_with("trip-1", socket)
+    assert socket.sent == []
+    assert socket.closed == [4403]
+    manager.connect.assert_not_awaited()

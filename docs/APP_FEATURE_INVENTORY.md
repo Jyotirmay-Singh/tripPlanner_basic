@@ -2,6 +2,18 @@
 
 ## Group deletion, role visibility, and notifications
 
+- The application Admin tab lists all groups with their status, creator when recorded, dates,
+  expense and member totals, receipt and payment proof counts, and a range for chat volume. The
+  regular Groups tab lists only groups the signed-in account belongs to. Joining code reveals
+  are private and audited. Private group data follows group permissions, and moderation reviews
+  can inspect an image attached to a specific safety report.
+- Application admins can delete settled and unsettled groups after entering a reason and typing
+  the exact group name. Open safety reports block removal. Deletion uses a MongoDB replica set
+  and can resume interrupted cleanup of group records and private images.
+- Recorded payments and reported transfers can carry one private proof image through Settle Up.
+  The payment participants and authorized group reviewers can open the proof. Admin Groups shows
+  the proof count.
+
 - Owners can delete a group with no payable whole-unit transfers once pending financial work is
   resolved. Blocked group deletion and reviewed archiving explain which work must be resolved.
   Group manager badges appear in member-management views. Shared messages use neutral service

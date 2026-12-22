@@ -124,10 +124,11 @@ it('shows the setting read-only to admins and omits it when they save other fiel
   expect(patchCalls()[0][1].body).not.toHaveProperty('simplify_debts');
 });
 
-it('retains the application administrator override and rejects member editing', async () => {
+it('requires group rights for editing settings, including for app admins', async () => {
   mockUser = { id: 'operator', is_super_admin: true };
   await mount();
-  expect(toggle().props.disabled).toBe(false);
+  expect(toggle().props.disabled).toBe(true);
+  expect(saveButton().props.disabled).toBe(true);
   act(() => renderer.unmount());
   mockUser = { id: 'member', is_super_admin: false };
   await mount();

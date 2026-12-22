@@ -41,6 +41,7 @@ import {
 } from '../../../src/permissions';
 import type { RoleTrip } from '../../../src/permissions';
 import UpiPaymentSheet from '../../../src/UpiPaymentSheet';
+import PaymentProofButton from '../../../src/PaymentProofButton';
 import type { Transfer } from '../../../src/settlements';
 import {
   activePaymentAttemptForDirection,
@@ -627,6 +628,9 @@ export default function SettleUp() {
                   and confirmation audit are unchanged.
                 </T>
               ) : null}
+            {attempt.awaiting_confirmation_at && attempt.status !== 'voided' ? (
+              <PaymentProofButton tripId={id} kind="attempt" sourceId={attempt.id} />
+            ) : null}
             {attempt.status === 'initiated' && sender ? (
               <Button
                 label="Resume payment"
@@ -657,7 +661,7 @@ export default function SettleUp() {
 
   if (trip && user && guarded) return <Screen edges={['left', 'right', 'bottom']} onRefresh={() => void load()}>
     {read ? <OfflineReadStatus result={read} onRetry={load} /> : null}
-    <ReviewedSettlementHub trip={{ ...trip, owner_id: trip.owner_id ?? '', admin_ids: trip.admin_ids ?? [] }} accountId={user.id} sessionMode={sessionMode} isAdmin={!!(user.is_super_admin || trip.owner_id === user.id || trip.admin_ids?.includes(user.id))}
+    <ReviewedSettlementHub trip={{ ...trip, owner_id: trip.owner_id ?? '', admin_ids: trip.admin_ids ?? [] }} accountId={user.id} sessionMode={sessionMode} isAdmin={trip.owner_id === user.id || !!trip.admin_ids?.includes(user.id)}
       expenseNames={Object.fromEntries((read?.data?.expenses ?? []).map(value => { const expense = value as { id: string; description?: string; category?: string };
         return [expense.id, expense.description || expense.category || 'Expense']; }))}
       focusIntentId={params.intentId}
@@ -825,6 +829,9 @@ export default function SettleUp() {
                       <T variant="caption" muted numberOfLines={2}>{payment.note.trim()}</T>
                     ) : null}
                   </View>
+                  {!offlineView && (canReviewUpi(payment.to_member_id) || canPayViaUpi(payment.from_member_id)) ? (
+                    <PaymentProofButton tripId={id} kind="payment" sourceId={payment.id} />
+                  ) : null}
                   {allow(payment.to_member_id) ? (
                     <View style={styles.logActions}>
                       <IconButton

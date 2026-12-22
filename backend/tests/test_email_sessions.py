@@ -21,14 +21,14 @@ def test_legacy_tokens_work_until_reset_but_wrong_type_never_works():
     with pytest.raises(HTTPException): decode_token(wrong)
 
 
-def test_reset_closes_all_existing_account_sockets_including_privileged():
+def test_reset_closes_all_existing_account_sockets():
     class Socket:
         def __init__(self): self.close = AsyncMock()
     first, admin, other = Socket(), Socket(), Socket()
     manager = ChatConnectionManager()
     async def scenario():
         await manager.connect('trip1', 'u1', first)
-        await manager.connect('trip2', 'u1', admin, privileged=True)
+        await manager.connect('trip2', 'u1', admin)
         await manager.connect('trip1', 'u2', other)
         await manager.revoke_user('u1')
     asyncio.run(scenario())

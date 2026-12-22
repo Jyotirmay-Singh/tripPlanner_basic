@@ -63,7 +63,7 @@ export default function ManageMember() {
 
   useEffect(() => { load(); }, [load]);
 
-  if (trip && !canManageMembers(trip, user?.id, user?.is_super_admin === true)) {
+  if (trip && !canManageMembers(trip, user?.id)) {
     return <Screen edges={['left', 'right', 'bottom']}><T>You don’t have access to this page.</T></Screen>;
   }
 
@@ -77,7 +77,7 @@ export default function ManageMember() {
   const role: 'owner' | 'admin' | null = isOwner ? 'owner' : isMemberAdmin ? 'admin' : null;
   // Managing admin roles & ownership transfer are owner-or-application-admin powers.
   const viewerIsOwner = canManageAdmins(
-    { ...trip, admin_ids: adminIds }, user?.id, user?.is_super_admin === true,
+    { ...trip, admin_ids: adminIds }, user?.id,
   );
   const canTransferToMember = viewerIsOwner && !!member.user_id && !isOwner;
 
@@ -105,7 +105,7 @@ export default function ManageMember() {
   // Removal (settled-only). The owner row is never removable; otherwise an admin may remove any
   // settled member. Settled-ness comes from the balance engine (read-only); the backend re-checks.
   const viewerCanRemove = canRemoveMemberRow(
-    { ...trip, admin_ids: adminIds }, member, user?.id, user?.is_super_admin === true,
+    { ...trip, admin_ids: adminIds }, member, user?.id,
   );
   const entityNet = balances ? (balances.net[member.id] ?? 0) : 0;
   const famRows: FamRow[] = balances
@@ -410,9 +410,7 @@ export default function ManageMember() {
         visible={!!confirmTransfer}
         testID="mm-transfer-modal"
         title={`Make ${confirmTransfer?.name ?? memberLabel} the owner?`}
-        message={user?.is_super_admin === true
-          ? 'The current owner can still manage members and expenses. The new owner manages group access and can delete the group once it is settled.'
-          : 'You can still manage members and expenses. The new owner manages group access and can delete the group once it is settled.'}
+        message="You can still manage members and expenses. The new owner manages group access and can delete the group once it is settled."
         onRequestClose={() => setConfirmTransfer(null)}
         actions={[
           { label: 'Transfer', variant: 'primary', testID: 'mm-transfer-confirm', onPress: () => confirmTransfer && doTransfer(confirmTransfer.uid) },

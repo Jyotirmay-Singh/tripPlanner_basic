@@ -19,8 +19,9 @@ it('allows every actual trip member to use secure sharing when the rollout flag 
   expect(canShareSecureInvite(trip, 'owner-1', false)).toBe(false);
 });
 
-it('allows the application super-admin to share without joining the trip', () => {
-  expect(canShareSecureInvite(trip, undefined, true, true)).toBe(true);
+it('requires membership to share, including for application admins', () => {
+  expect(canShareSecureInvite(trip, 'operator', true, true)).toBe(false);
+  expect(canShareSecureInvite(trip, 'member-1', true, true)).toBe(true);
   expect(canShareSecureInvite(trip, undefined, false, true)).toBe(false);
 });
 

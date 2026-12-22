@@ -55,7 +55,7 @@ ATTEMPT = {
         ({"id": "admin-user"}, (True, False, False, True, True, True)),
         (
             {"id": "root-user", "email": SUPER_ADMIN_EMAIL, "role": "super_admin"},
-            (True, False, False, True, True, True),
+            (False, False, False, False, False, False),
         ),
         ({"id": "unrelated-user"}, (False, False, False, False, False, False)),
         ({"id": "outsider-user"}, (False, False, False, False, False, False)),

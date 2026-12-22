@@ -95,7 +95,6 @@ def test_successful_expense_enqueues_after_insert(monkeypatch):
             "family",
             "Ravi_TheSharmas_2",
         ),
-        (TRIP, {"id": "application-admin"}, "m1", "Splitora"),
     ],
 )
 def test_expense_notification_uses_trip_specific_actor_identity(
@@ -106,9 +105,6 @@ def test_expense_notification_uses_trip_specific_actor_identity(
     monkeypatch.setattr(expenses, "db", SimpleNamespace(expenses=expense_collection))
     monkeypatch.setattr(expenses, "_trip_or_404", AsyncMock(return_value=trip))
     monkeypatch.setattr(expenses, "enqueue_notification_event", enqueue)
-    monkeypatch.setattr(
-        expenses, "is_super_admin", lambda viewer: viewer["id"] == "application-admin",
-    )
 
     run(expenses.add_expense(
         "t1",

@@ -76,7 +76,7 @@ export default function FinancialReview() {
   const submitting = useRef(false);
   const wallets = [...(group?.members ?? []), ...accountingWallets.filter(wallet => !group?.members.some(row => row.id === wallet.id))];
   const names = Object.fromEntries(wallets.map(row => [row.id, row.name]));
-  const admin = !!(user && (user.is_super_admin || group?.owner_id === user.id || group?.admin_ids.includes(user.id)));
+  const admin = !!(user && (group?.owner_id === user.id || group?.admin_ids.includes(user.id)));
   const myPeople = (group?.members ?? []).flatMap(people).filter(row => row.user === user?.id).map(row => row.id);
   const uncertainShares = uncertainSendingShares(intents);
   const load = useCallback(async () => {

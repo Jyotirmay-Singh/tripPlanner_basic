@@ -12,7 +12,7 @@ from services.ledger_snapshot import load_ledger
 from services.ledger_transactions import TransactionUnavailableError
 from services.settlement_engine import SettlementLedgerError
 from utils.deps import _trip_or_404, get_current_user
-from utils.permissions import is_super_admin, viewer_id
+from utils.permissions import can_view
 
 router = APIRouter()
 
@@ -35,7 +35,7 @@ async def historical_review(trip_id: str, user=Depends(get_current_user)):
         if not trip:
             raise HTTPException(404, "Group not found")
         from services.coverage_allocations import _current_access
-        if not _current_access(trip, actor) or role_of(trip, actor or {}) not in {"owner", "admin", "super_admin"}:
+        if not _current_access(trip, actor) or role_of(trip, actor or {}) not in {"owner", "admin"}:
             raise HTTPException(403, "You don’t have permission to open financial review.")
         report = await load_review_report(trip_id, db, trip=trip, session=session,
             prerequisites=await financial_corrections.index_prerequisites(db))
@@ -124,7 +124,7 @@ async def expense_settlement(trip_id: str, detail_expense_id: list[str] = Query(
         current_trip = await db.trips.find_one({"id": trip_id}, {"_id": 0}, session=session)
         if current_trip is None:
             raise HTTPException(404, "Group not found")
-        if not is_super_admin(user) and viewer_id(user) not in current_trip.get("user_ids", []):
+        if not can_view(current_trip, user):
             raise HTTPException(403, "Not a member of this group")
         if current_trip.get("expense_settlement_activation_version") != 1 and current_trip.get("financial_write_guard_version") != 2:
             return unavailable_response(current_trip, "not_activated")

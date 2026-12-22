@@ -135,6 +135,8 @@ async def recover_expired_sent_reports():
 
 
 async def _sweeper_loop(stop_event: asyncio.Event) -> None:
+    from services.payment_proofs import discard_abandoned_proof_uploads
+
     while not stop_event.is_set():
         try:
             expired = await expire_payment_attempts()
@@ -144,6 +146,10 @@ async def _sweeper_loop(stop_event: asyncio.Event) -> None:
                 logger.info("payment_attempt.expired count=%s", expired)
         except Exception as exc:
             logger.error("Payment-attempt expiry sweep failed (%s)", type(exc).__name__)
+        try:
+            await discard_abandoned_proof_uploads()
+        except Exception as exc:
+            logger.error("Payment-proof cleanup failed (%s)", type(exc).__name__)
         try:
             await asyncio.wait_for(stop_event.wait(), timeout=300)
         except asyncio.TimeoutError:

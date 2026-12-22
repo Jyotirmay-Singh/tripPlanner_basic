@@ -11,7 +11,7 @@ import {
   type MoneyAuditRecord,
 } from '../../src/api';
 import { useAuth } from '../../src/AuthContext';
-import { formatTripDates } from '../../src/date';
+import AdminGroupActions from '../../src/AdminGroupActions';
 import { formatMoney } from '../../src/format';
 import T from '../../src/T';
 import TabPageHeader from '../../src/TabPageHeader';
@@ -41,6 +41,11 @@ function timestamp(value: string): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
 
+function groupDate(value?: string | null): string {
+  const date = value ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString() : 'Unknown';
+}
+
 function actionLabel(value: string): string {
   const text = value.replace(/[._]+/g, ' ');
   return text ? `${text[0].toUpperCase()}${text.slice(1)}` : 'Recorded action';
@@ -60,6 +65,7 @@ export default function AdminScreen() {
   const [query, setQuery] = useState('');
   const [settledQuery, setSettledQuery] = useState('');
   const [trips, setTrips] = useState<AdminTripSummary[]>([]);
+  const [selectedGroup, setSelectedGroup] = useState<AdminTripSummary>();
   const [activity, setActivity] = useState<AdminAuditEvent[]>([]);
   const [moneyAudit, setMoneyAudit] = useState<MoneyAuditRecord[]>([]);
   const [total, setTotal] = useState(0);
@@ -77,7 +83,7 @@ export default function AdminScreen() {
   }, [query]);
 
   const load = useCallback(async (append = false) => {
-    if (user?.is_super_admin !== true) return;
+    if (!user?.id || user.is_super_admin !== true) return;
     const cursor = append ? nextCursorRef.current : null;
     if (append && !cursor) return;
     const current = ++generation.current;
@@ -114,14 +120,17 @@ export default function AdminScreen() {
         setLoadingMore(false);
       }
     }
-  }, [settledQuery, user?.is_super_admin, view]);
+  }, [settledQuery, user?.id, user?.is_super_admin, view]);
 
   useFocusEffect(useCallback(() => {
     setLoaded(false);
     nextCursorRef.current = null;
     setNextCursor(null);
     void load(false);
-    return () => { generation.current += 1; };
+    return () => {
+      generation.current += 1;
+      setSelectedGroup(undefined);
+    };
   }, [load]));
 
   if (user?.is_super_admin !== true) {
@@ -166,7 +175,7 @@ export default function AdminScreen() {
           </View>
         </View>
         <T color={colors.primaryText} style={styles.identityCopy}>
-          Review and maintain every group without becoming part of its balances.
+          Review group activity and manage group removal.
         </T>
       </Card>
 
@@ -186,7 +195,7 @@ export default function AdminScreen() {
         <Input
           value={query}
           onChangeText={setQuery}
-          placeholder="Search group, code, owner name or Gmail"
+          placeholder="Search group or creator"
           icon="search"
           returnKeyType="search"
           testID="admin-trip-search"
@@ -211,7 +220,7 @@ export default function AdminScreen() {
           icon={view === 'trips' ? 'briefcase' : 'document'}
           title={view === 'trips' ? 'No matching groups' : view === 'activity' ? 'No activity yet' : 'No money audit records yet'}
           body={view === 'trips'
-            ? 'Try another group name, code, owner name, or Gmail address.'
+            ? 'Try another group or creator name.'
             : view === 'activity'
               ? 'Privileged changes will appear here after they are completed.'
               : 'API normalizations and whole-unit migration records will appear here.'}
@@ -221,8 +230,8 @@ export default function AdminScreen() {
         trips.map((trip) => (
           <Card
             key={trip.id}
-            onPress={() => router.push(`/trip/${trip.id}`)}
-            accessibilityLabel={`Open ${trip.name}`}
+            onPress={() => setSelectedGroup(trip)}
+            accessibilityLabel={`Manage ${trip.name}`}
             testID={`admin-trip-${trip.id}`}
           >
             <View style={styles.recordTop}>
@@ -232,19 +241,21 @@ export default function AdminScreen() {
               <View style={styles.flex}>
                 <T variant="h3" numberOfLines={1}>{trip.name}</T>
                 <T variant="caption" muted numberOfLines={1}>
-                  {trip.owner?.name || 'Unknown owner'} · {trip.owner?.email || 'No owner email'}
+                  Created by {trip.creator_name || 'Unknown'} · {trip.status ? actionLabel(trip.status) : 'Status unavailable'}
                 </T>
               </View>
               <Icon name="chevron-right" size={19} color={colors.textMuted} />
             </View>
             <View style={[styles.rule, { backgroundColor: colors.border }]} />
-            <T variant="caption" muted>{formatTripDates(trip)} · {trip.currency}{trip.code ? ` · Code ${trip.code}` : ''}</T>
+            <T variant="caption" muted>
+              Created {groupDate(trip.created_at)} · Last financial activity {groupDate(trip.last_activity_at)}
+            </T>
             <View style={styles.metrics}>
-              <T variant="caption">{trip.member_count} members</T>
-              <T variant="caption">{trip.expense_count} transactions</T>
-              <T variant="caption" style={styles.metricMoney}>
-                {formatMoney(trip.net_spend, { currency: trip.currency })} net
-              </T>
+              <T variant="caption">{trip.member_count} people</T>
+              <T variant="caption">{trip.expense_count} expenses</T>
+              {trip.receipt_count != null ? <T variant="caption">{trip.receipt_count} receipt images</T> : null}
+              {trip.payment_proof_count != null ? <T variant="caption">{trip.payment_proof_count} payment proofs</T> : null}
+              {trip.chat_bucket ? <T variant="caption">{trip.chat_bucket} chat messages</T> : null}
             </View>
           </Card>
         ))
@@ -272,6 +283,7 @@ export default function AdminScreen() {
                 Changed: {event.changed_fields.join(', ')}
               </T>
             ) : null}
+            {event.reason ? <T variant="caption" muted style={styles.changedFields}>{event.reason}</T> : null}
           </Card>
         ))
       ) : (
@@ -331,6 +343,13 @@ export default function AdminScreen() {
           testID="admin-load-more"
         />
       ) : null}
+      {selectedGroup && (
+        <AdminGroupActions key={`${user.id}:${selectedGroup.id}`} group={selectedGroup}
+          onClose={() => setSelectedGroup(undefined)} onChanged={() => {
+            setSelectedGroup(current => current?.id === selectedGroup.id ? undefined : current);
+            void load(false);
+          }} />
+      )}
     </TabScreen>
   );
 }
@@ -369,7 +388,6 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
     marginTop: SPACING.sm,
   },
-  metricMoney: { fontFamily: FONTS.bodySemibold },
   actionText: { fontFamily: FONTS.bodySemibold },
   activityMeta: {
     flexDirection: 'row',

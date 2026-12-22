@@ -124,11 +124,11 @@ jest.mock('../../ui', () => {
   };
 });
 jest.mock('../../permissions', () => ({
+  ...jest.requireActual('../../permissions'),
   canModifyExpense: () => false,
   roleOf: () => mockRole,
   canEditTripSettings: () => true,
   canManageMembers: () => mockCanManageMembers,
-  canDeleteTrip: (_trip: any, _userId: any, isSuperAdmin: boolean) => isSuperAdmin,
 }));
 jest.mock('../../displayNames', () => jest.requireActual('../../displayNames'));
 jest.mock('../../bill', () => ({ billLabel: () => 'Bill not attached' }));
@@ -834,7 +834,7 @@ describe('Trip identity header', () => {
     expect(safeArea.props.edges).toEqual(['bottom', 'left', 'right']);
   });
 
-  it('labels admin maintenance and requires the correctly spelled trip name regardless of case', async () => {
+  it('uses group membership for controls on the group page', async () => {
     mockUser = {
       id: 'application-admin',
       email: 'jyotirmaysingh03@gmail.com',
@@ -850,13 +850,17 @@ describe('Trip identity header', () => {
     });
 
     const strip = hostByTestID(renderer.root, 'Card', 'trip-privileged-mode');
-    expect(strip).toBeTruthy();
-    expect(strip.findAllByType('T' as any).map(textContent).join(' '))
-      .toContain('expenses and balances do not affect your account');
+    expect(strip).toBeUndefined();
     expect(renderer.root.findAll((node: any) => node.props.testID === 'trip-my-balance'))
       .toHaveLength(0);
     expect(renderer.root.findAll((node: any) => node.props.testID === 'trip-payment-details-toggle'))
       .toHaveLength(0);
+    expect(hostByTestID(renderer.root, 'IconButton', 'trip-delete')).toBeUndefined();
+    await act(async () => renderer.unmount());
+  });
+
+  it('requires the correctly spelled group name for owner deletion', async () => {
+    const renderer = await mountTrip({ trip: { owner_id: mockUser.id, admin_ids: [mockUser.id] } });
 
     act(() => hostByTestID(renderer.root, 'IconButton', 'trip-delete').props.onPress());
     let modal = renderer.root.findByType('ConfirmModal' as any);

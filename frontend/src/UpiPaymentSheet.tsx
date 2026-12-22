@@ -38,6 +38,7 @@ import {
 import { currencyAmountPlaceholder, roundWholeMoney } from './currencies';
 import { useTheme } from './ThemeContext';
 import { RADIUS, SPACING } from './theme';
+import PaymentProofButton from './PaymentProofButton';
 import T from './T';
 import { AmountText, Button, Card, Icon, Input, Sheet } from './ui';
 
@@ -725,6 +726,9 @@ export default function UpiPaymentSheet({
             ) : (
               <Card variant="muted" style={styles.messageCard} testID="upi-attempt-status">
                 <T accessibilityLiveRegion="polite">{attemptStatusMessage(attempt)}</T>
+                {attempt.awaiting_confirmation_at && attempt.status !== 'voided' ? (
+                  <PaymentProofButton tripId={tripId} kind="attempt" sourceId={attempt.id} />
+                ) : null}
                 {attempt.status === 'settled_recipient_confirmed'
                   && attempt.posted_amount != null
                   && Number(attempt.source_amount) !== attempt.posted_amount ? (

@@ -11,14 +11,14 @@ The three trip-scoped tiers come straight off the trip document:
   - member  -> trip["user_ids"]            (anyone with access to the trip)
 
 Owner supersedes admin: the owner is also in ``admin_ids`` but ``role_of`` reports
-``"owner"`` for them. The application ``super_admin`` is an authenticated, server-verified
-identity above those trip roles and does not need to appear in a trip's membership arrays.
+``"owner"`` for them. The server verifies ``super_admin`` for application-level routes.
+Group access and roles follow the group's membership.
 """
 from typing import Literal, Optional, Union
 
 from config import SUPER_ADMIN_EMAIL
 
-Role = Literal["super_admin", "owner", "admin", "member"]
+Role = Literal["owner", "admin", "member"]
 Viewer = Optional[Union[str, dict]]
 
 
@@ -44,39 +44,36 @@ def role_of(trip: dict, viewer: Viewer) -> Optional[Role]:
     ``admin_ids`` / ``user_ids`` degrade gracefully instead of raising. A falsy
     viewer id (None / "") is never on a trip.
     """
-    if is_super_admin(viewer):
-        return "super_admin"
     user_id = viewer_id(viewer)
-    if not user_id:
+    if not user_id or not can_view(trip, user_id):
         return None
     if user_id == trip.get("owner_id"):
         return "owner"
-    if user_id in trip.get("admin_ids", []):
+    if user_id in (trip.get("admin_ids") or []):
         return "admin"
-    if user_id in trip.get("user_ids", []):
-        return "member"
-    return None
+    return "member"
 
 
 def can_view(trip: dict, viewer: Viewer) -> bool:
-    return role_of(trip, viewer) is not None
+    user_id = viewer_id(viewer)
+    return bool(user_id and not trip.get("admin_deletion_id") and user_id in (trip.get("user_ids") or []))
 
 
 def can_manage_members(trip: dict, viewer: Viewer) -> bool:
-    return role_of(trip, viewer) in ("super_admin", "owner", "admin")
+    return role_of(trip, viewer) in ("owner", "admin")
 
 
 def can_edit_trip_settings(trip: dict, viewer: Viewer) -> bool:
-    return role_of(trip, viewer) in ("super_admin", "owner", "admin")
+    return role_of(trip, viewer) in ("owner", "admin")
 
 
 def can_change_debt_simplification(trip: dict, viewer: Viewer) -> bool:
-    return role_of(trip, viewer) in ("super_admin", "owner")
+    return role_of(trip, viewer) == "owner"
 
 
 def can_modify_any_expense(trip: dict, viewer: Viewer) -> bool:
     # This is the blanket "may touch any expense" capability of owner/admin.
-    return role_of(trip, viewer) in ("super_admin", "owner", "admin")
+    return role_of(trip, viewer) in ("owner", "admin")
 
 
 def can_modify_expense(trip: dict, expense: dict, viewer: Viewer) -> bool:
@@ -89,7 +86,7 @@ def can_modify_expense(trip: dict, expense: dict, viewer: Viewer) -> bool:
         return True
     user_id = viewer_id(viewer)
     creator_id = expense.get("created_by")
-    if not user_id or not creator_id:
+    if not can_view(trip, viewer) or not creator_id:
         return False
     if creator_id == user_id:
         return True
@@ -102,15 +99,15 @@ def can_modify_expense(trip: dict, expense: dict, viewer: Viewer) -> bool:
 
 
 def can_manage_admins(trip: dict, viewer: Viewer) -> bool:
-    return role_of(trip, viewer) in ("super_admin", "owner")
+    return role_of(trip, viewer) == "owner"
 
 
 def can_transfer_ownership(trip: dict, viewer: Viewer) -> bool:
-    return role_of(trip, viewer) in ("super_admin", "owner")
+    return role_of(trip, viewer) == "owner"
 
 
 def can_delete_trip(trip: dict, viewer: Viewer) -> bool:
-    return role_of(trip, viewer) in ("super_admin", "owner")
+    return role_of(trip, viewer) == "owner"
 
 
 def is_linked_to_member(member: Optional[dict], viewer: Viewer) -> bool:
@@ -131,7 +128,9 @@ def can_record_payment(trip: dict, to_member_id: Optional[str], viewer: Viewer) 
     # to the creditor member (to_member_id). The payer can never self-record their own debt as paid.
     # Mirrors can_mark_settlement_paid (Phase 10) but is parametrized on the creditor member id so the
     # POST path (member id from the body) and the PATCH/DELETE path (id from the stored doc) share it.
-    if role_of(trip, viewer) in ("super_admin", "owner", "admin"):
+    if role_of(trip, viewer) in ("owner", "admin"):
         return True
+    if not can_view(trip, viewer):
+        return False
     receiver = next((m for m in trip.get("members", []) if m["id"] == to_member_id), None)
     return is_linked_to_member(receiver, viewer)

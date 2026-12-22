@@ -2,6 +2,8 @@
   "schema_version": 2,
   "reviewed_date": "2026-10-06",
   "policies": {
+    "app_admin_deletion": "The application admin reviews permanent removal, enters the exact group name and records a reason. A required transaction rechecks the review and open safety cases and claims the group. Cleanup is resumable and includes protected and unsettled group records and images.",
+    "payment_proof": "A current authorized payment participant stages and links one private image under group access controls. Cleanup recovers unlinked uploads. Proof attachment leaves payment approval and allocation to their existing workflows.",
     "reviewed_money": "Protected groups delegate to snapshot-transaction settlement intents/corrections; old contracts fail before effects. Unprotected legacy behavior remains.",
     "reviewed_expense": "Protected creation saves authoritative revisions; financial changes use correction plans; harmless metadata delegates to its transactional service. Legacy branch is unprotected only.",
     "reviewed_roster": "Protected roster/access mutations use reviewed corrections, current owner/admin authority and gross departure checks; stable historical IDs survive. Legacy payloads are blocked.",
@@ -32,6 +34,78 @@
     "community": "Eligibility, terms, guardian controls, blocks and safety cases only. Receipt moderation hides a specific image revision while retaining ledger evidence; message moderation uses the existing chat writer. Account cleanup participates in the deletion transaction. No financial allocations or cash are changed."
   },
   "writers": [
+    {
+      "function": "routes/admin.py:confirm_deletion",
+      "policy": "app_admin_deletion"
+    },
+    {
+      "function": "routes/admin.py:preview_deletion",
+      "policy": "app_admin_deletion"
+    },
+    {
+      "function": "routes/admin.py:retry_deletion",
+      "policy": "app_admin_deletion"
+    },
+    {
+      "function": "routes/admin.py:reveal_joining_code",
+      "policy": "audit"
+    },
+    {
+      "function": "routes/chat.py:_claim_chat_write",
+      "policy": "chat"
+    },
+    {
+      "function": "routes/chat.py:_tombstone_chat_message",
+      "policy": "chat"
+    },
+    {
+      "function": "routes/chat.py:clear_chat_history.clear",
+      "policy": "chat"
+    },
+    {
+      "function": "routes/chat.py:create_chat_message.persist",
+      "policy": "chat"
+    },
+    {
+      "function": "routes/chat.py:mark_chat_read.persist",
+      "policy": "chat"
+    },
+    {
+      "function": "routes/community.py:report_content.persist",
+      "policy": "community"
+    },
+    {
+      "function": "routes/payment_attempts.py:update_payment_attempt_sender.report",
+      "policy": "reviewed_money"
+    },
+    {
+      "function": "routes/payment_proofs.py:upload_payment_proof",
+      "policy": "payment_proof"
+    },
+    {
+      "function": "services/admin_trip_removal.py:_finish",
+      "policy": "app_admin_deletion"
+    },
+    {
+      "function": "services/admin_trip_removal.py:_finish.finalize",
+      "policy": "app_admin_deletion"
+    },
+    {
+      "function": "services/admin_trip_removal.py:confirm_group_deletion.claim",
+      "policy": "app_admin_deletion"
+    },
+    {
+      "function": "services/admin_trip_removal.py:preview_group_deletion",
+      "policy": "app_admin_deletion"
+    },
+    {
+      "function": "services/payment_proofs.py:attach_proof.link",
+      "policy": "payment_proof"
+    },
+    {
+      "function": "services/payment_proofs.py:discard_abandoned_proof_uploads",
+      "policy": "payment_proof"
+    },
     {
       "function": "routes/auth.py:change_password",
       "policy": "auth"
@@ -741,7 +815,7 @@
       "policy": "receipt"
     },
     {
-      "function": "services/receipts.py:store_receipt",
+      "function": "services/receipts.py:store_private_image",
       "policy": "receipt"
     },
     {

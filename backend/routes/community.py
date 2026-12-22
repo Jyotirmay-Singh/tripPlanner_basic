@@ -255,7 +255,7 @@ async def unblock_person(target_id: str, user=Depends(get_current_user)):
 
 @router.post("/trips/{trip_id}/safety/reports")
 async def report_content(trip_id: str, body: CommunityReport, user=Depends(get_current_user)):
-    await _trip_or_404(trip_id, user)
+    trip = await _trip_or_404(trip_id, user)
     request = {"trip_id": trip_id, **body.model_dump(mode="json")}
     query = {"reporter_user_id": user["id"], "client_report_id": str(body.client_report_id)}
     existing = await db.community_reports.find_one(query)
@@ -278,6 +278,11 @@ async def report_content(trip_id: str, body: CommunityReport, user=Depends(get_c
         revision = expense.get("receipt_id") or "legacy"
         if revision == "legacy":
             legacy_fingerprint = hashlib.sha256(expense["receipt_base64"].encode()).hexdigest()
+    elif body.target_type == "payment_proof":
+        from services.payment_proofs import reported_proof
+
+        proof = await reported_proof(trip, body.target_id, user)
+        target_user_id, revision = proof["uploaded_by"], proof["file_id"]
     else:
         target = await _trip_person(trip_id, body.target_id, user)
         target_user_id = target["id"]
@@ -289,8 +294,19 @@ async def report_content(trip_id: str, body: CommunityReport, user=Depends(get_c
         "snapshot": snapshot, "reason": body.reason, "details": body.details,
         "status": "open", "created_at": now_utc(),
     }
+    async def persist(session):
+        # Serialize case creation with permanent group removal on replica sets.
+        updated = await db.trips.update_one(
+            {"id": trip_id, "user_ids": user["id"], "admin_deletion_id": {"$exists": False}},
+            {"$inc": {"safety_report_version": 1}}, session=session,
+        )
+        if not updated.matched_count:
+            raise HTTPException(404, "Group unavailable")
+        await db.community_reports.insert_one(case, session=session)
+
+    from services.ledger_transactions import run_optional_transaction
     try:
-        await db.community_reports.insert_one(case)
+        await run_optional_transaction(persist, lambda: db.community_reports.insert_one(case))
     except DuplicateKeyError:
         existing = await db.community_reports.find_one(query)
         if not existing:
@@ -334,12 +350,23 @@ async def resolve_report(case_id: str, body: ReportResolution, user=Depends(requ
         raise HTTPException(409, "Retry the pending moderation action before choosing another action.")
     if body.action == "remove_content":
         if case["target_type"] == "message":
-            from routes.chat import delete_chat_message
+            from routes.chat import _message_or_404, _tombstone_chat_message
             try:
-                await delete_chat_message(case["trip_id"], case["target_id"], user)
+                # Safety-only operators may remove the reported message, but must not gain
+                # general group membership or sender privileges on the public chat endpoint.
+                trip = await db.trips.find_one({"id": case["trip_id"]})
+                if not trip:
+                    raise HTTPException(404, "Group not found")
+                message = await _message_or_404(case["trip_id"], case["target_id"])
+                await _tombstone_chat_message(trip, message, user)
             except HTTPException as failure:
                 if failure.status_code != 404:
                     raise
+        elif case["target_type"] == "payment_proof":
+            await db.payment_proofs.update_one(
+                {"id": case["target_id"], "trip_id": case["trip_id"], "file_id": case["receipt_revision"]},
+                {"$set": {"hidden_at": now_utc()}},
+            )
         else:
             revision = case.get("receipt_revision")
             await db.community_hidden_receipts.update_one(
@@ -351,6 +378,8 @@ async def resolve_report(case_id: str, body: ReportResolution, user=Depends(requ
                 {"id": case["target_id"], "trip_id": case["trip_id"], **receipt_query},
                 {"$set": {"receipt_hidden_at": now_utc().isoformat()}},
             )
+        await record_admin_action(user, "safety.content_removed", trip_id=case["trip_id"],
+                                  resource_type=case["target_type"], resource_id=case["target_id"])
     if body.action == "suspend_user":
         await db.users.update_one(
             {"id": case["target_user_id"]}, {"$set": {"ugc_suspended_at": now_utc()}},

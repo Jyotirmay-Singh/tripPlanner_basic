@@ -554,7 +554,6 @@ def test_only_exact_initiating_account_may_use_sender_endpoint(user, monkeypatch
     {"id": "recipient-user-2"},
     {"id": "owner-user"},
     {"id": "admin-user"},
-    {"id": "root-user", "email": SUPER_ADMIN_EMAIL, "role": "super_admin"},
 ])
 def test_linked_family_recipients_and_reviewers_are_authorized(user, monkeypatch):
     fake_db = install_attempt_route(monkeypatch, attempts=[attempt("awaiting_confirmation")])
@@ -574,6 +573,7 @@ def test_linked_family_recipients_and_reviewers_are_authorized(user, monkeypatch
     {"id": "payer-user-2"},
     {"id": "other-user"},
     {"id": "outsider-user"},
+    {"id": "root-user", "email": SUPER_ADMIN_EMAIL, "role": "super_admin"},
 ])
 def test_payers_unrelated_members_and_outsiders_cannot_review(user, monkeypatch):
     install_attempt_route(monkeypatch, attempts=[attempt("awaiting_confirmation")])

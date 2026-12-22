@@ -16,7 +16,7 @@ export type CommunityState = {
   permissions: CommunityPermissions;
   children: ({ id: string; name: string; status: string } & GuardianControls)[];
 };
-export type ReportTarget = { target_type: 'message' | 'receipt' | 'user'; target_id: string };
+export type ReportTarget = { target_type: 'message' | 'receipt' | 'payment_proof' | 'user'; target_id: string };
 export type CommunityReportCase = ReportTarget & {
   id: string; trip_id: string; target_user_id?: string; snapshot?: string;
   reason: string; details: string; status: string; action?: string;

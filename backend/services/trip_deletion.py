@@ -5,16 +5,14 @@ from fastapi import HTTPException
 from services.coverage_support import CoverageError
 from services.expense_coverage import build_coverage_snapshot
 from utils.balances import project_ledger_balances
-from utils.permissions import can_delete_trip, is_super_admin, viewer_id
+from utils.permissions import can_delete_trip
 
 TRIP_DELETION_FORBIDDEN = "You don’t have permission to delete this group."
+UNSETTLED_MESSAGE = "Settle outstanding balances and resolve any pending payments or financial reviews before deleting this group."
 
 
-def require_trip_deletion_allowed(ledger, viewer) -> None:
+def trip_is_settled(ledger) -> bool:
     trip = ledger.trip
-    if not can_delete_trip(trip, viewer):
-        raise HTTPException(403, TRIP_DELETION_FORBIDDEN)
-
     balances = project_ledger_balances(ledger)
     settled = (
         balances["settlement_projection"]["status"] in {"settled_exactly", "settled_within_rounding"}
@@ -41,11 +39,11 @@ def require_trip_deletion_allowed(ledger, viewer) -> None:
                 raise
             settled = False
 
-    if settled:
-        if viewer_id(viewer) != trip.get("owner_id"):
-            raise HTTPException(403, TRIP_DELETION_FORBIDDEN)
-    elif not is_super_admin(viewer):
-        raise HTTPException(
-            409,
-            "Settle outstanding balances and resolve any pending payments or financial reviews before deleting this group.",
-        )
+    return settled
+
+
+def require_trip_deletion_allowed(ledger, viewer) -> None:
+    if not can_delete_trip(ledger.trip, viewer):
+        raise HTTPException(403, TRIP_DELETION_FORBIDDEN)
+    if not trip_is_settled(ledger):
+        raise HTTPException(409, UNSETTLED_MESSAGE)

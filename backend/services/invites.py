@@ -29,7 +29,8 @@ INVITE_TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
 INVITE_CODE_VERSION_PATTERN = re.compile(r"^c[A-Za-z0-9_-]{22}$")
 MAX_CODE_ATTEMPTS = 32
 RETIRED_INVITE_CODES = "retired_invite_codes"
-TRIP_PUBLIC_PROJECTION = {"_id": 0, RETIRED_INVITE_CODES: 0}
+TRIP_PUBLIC_PROJECTION = {"_id": 0, RETIRED_INVITE_CODES: 0, "creator_id": 0,
+                          "payment_proof_version": 0, "safety_report_version": 0, "chat_write_version": 0}
 INVITE_LINK_PROJECTION = {"_id": 0, "id": 1, "name": 1, "code": 1, "invite_generation": 1, RETIRED_INVITE_CODES: 1}
 logger = logging.getLogger(__name__)
 
@@ -211,7 +212,7 @@ async def _resolve_invite_trip(raw: str, projection: dict) -> dict:
         logger.warning("invite.resolve_rejected reason=invalid")
         raise _invite_error("invalid")
     trip_id, version = resolved
-    trip = await db.trips.find_one({"id": trip_id}, projection)
+    trip = await db.trips.find_one({"id": trip_id, "admin_deletion_id": {"$exists": False}}, projection)
     if not trip or _invite_version(trip) != version:
         raise _invite_error("revoked")
     trip.pop(RETIRED_INVITE_CODES, None)
@@ -221,6 +222,15 @@ async def _resolve_invite_trip(raw: str, projection: dict) -> dict:
 async def public_invite_status(raw: str) -> dict:
     trip = await _resolve_invite_trip(raw, INVITE_LINK_PROJECTION)
     return {"status": "active", "trip_name": trip["name"]}
+
+
+def require_join_access(trip: dict, viewer: dict, *, assigned_profile: bool = False) -> None:
+    from utils.permissions import can_view, is_super_admin
+
+    if trip.get("admin_deletion_id"):
+        raise HTTPException(404, "Group not found")
+    if not assigned_profile and is_super_admin(viewer) and not can_view(trip, viewer):
+        raise HTTPException(403, "This group needs to link your account before you can join.")
 
 
 async def resolve_join_credential(code: Optional[str], invite_token: Optional[str]) -> tuple[dict, Optional[dict]]:

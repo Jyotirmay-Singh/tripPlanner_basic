@@ -9,6 +9,7 @@ import { coverageFixture, intentFixture, settlementTrip } from './expenseSettlem
 import type { SettlementQuote } from '../reviewedSettlement';
 import type { ReviewedIntent } from '../financialReview';
 jest.mock('../api', () => ({ api: jest.fn(), getToken: async () => 'fixture-token' }));
+jest.mock('../PaymentProofButton', () => () => null);
 jest.mock('../financialReview', () => ({
   ...jest.requireActual('../financialReview'),
   coverage: jest.fn(), completeCoverage: jest.fn(), requireFinancialConnection: jest.fn(async () => {}),

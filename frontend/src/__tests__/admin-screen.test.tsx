@@ -4,6 +4,9 @@ import TestRenderer, { act } from 'react-test-renderer';
 
 const mockListAdminTrips = jest.fn();
 const mockListAdminActivity = jest.fn();
+const mockRevealCode = jest.fn();
+const mockPreviewDeletion = jest.fn();
+const mockConfirmDeletion = jest.fn();
 const mockPush = jest.fn();
 let mockUser: any = {
   id: 'application-admin',
@@ -21,6 +24,9 @@ jest.mock('expo-router', () => {
 jest.mock('../api', () => ({
   listAdminTrips: (...args: any[]) => mockListAdminTrips(...args),
   listAdminActivity: (...args: any[]) => mockListAdminActivity(...args),
+  revealAdminJoiningCode: (...args: any[]) => mockRevealCode(...args),
+  previewAdminGroupDeletion: (...args: any[]) => mockPreviewDeletion(...args),
+  confirmAdminGroupDeletion: (...args: any[]) => mockConfirmDeletion(...args),
 }));
 jest.mock('../AuthContext', () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock('../ThemeContext', () => ({
@@ -53,6 +59,7 @@ jest.mock('../ui', () => {
     Input: host('Input'),
     SegmentedControl: host('SegmentedControl'),
     SkeletonCard: host('SkeletonCard'),
+    Sheet: host('Sheet'),
     TabScreen: host('TabScreen'),
   };
 });
@@ -62,12 +69,15 @@ import AdminScreen from '../../app/(tabs)/admin';
 const trip = (id: string, name: string) => ({
   id,
   name,
-  currency: 'INR',
+  status: 'active',
+  creator_name: 'Creator',
   created_at: '2026-09-09T10:00:00Z',
-  owner: { id: `owner-${id}`, name: 'Owner', email: 'owner@gmail.com' },
+  last_activity_at: '2026-09-10T10:00:00Z',
   member_count: 2,
   expense_count: 3,
-  net_spend: 450,
+  receipt_count: 1,
+  payment_proof_count: 2,
+  chat_bucket: '100–999',
 });
 
 beforeEach(() => {
@@ -78,7 +88,51 @@ beforeEach(() => {
   };
   mockListAdminTrips.mockReset();
   mockListAdminActivity.mockReset();
+  mockRevealCode.mockReset();
+  mockPreviewDeletion.mockReset();
+  mockConfirmDeletion.mockReset();
   mockPush.mockReset();
+});
+
+it('opens private controls and requires a reason and exact name for each deletion review', async () => {
+  mockListAdminTrips.mockResolvedValue({ items: [trip('t1', 'First')], total: 1, next_cursor: null });
+  mockRevealCode.mockResolvedValue({ code: 'AB2CD3' });
+  mockPreviewDeletion
+    .mockResolvedValueOnce({ status: 'ready', group_name: 'First', review_id: 'review-1' })
+    .mockResolvedValueOnce({ status: 'ready', group_name: 'First', review_id: 'review-2' });
+  mockConfirmDeletion
+    .mockRejectedValueOnce(new Error('The group changed after review.'))
+    .mockResolvedValueOnce({ status: 'deleted' });
+  let renderer!: ReturnType<typeof TestRenderer.create>;
+  await act(async () => { renderer = TestRenderer.create(<AdminScreen />); });
+  act(() => renderer.root.find(node => node.props.testID === 'admin-trip-t1').props.onPress());
+  const button = (label: string) => renderer.root.find(node => node.type === 'Button' && node.props.label === label);
+  const input = (label: string) => renderer.root.find(node => node.type === 'Input' && node.props.label === label);
+  expect(mockPush).not.toHaveBeenCalled();
+  expect(renderer.root.findAll(node => node.props.testID === 'admin-joining-code')).toHaveLength(0);
+  await act(async () => { await button('Reveal joining code').props.onPress(); });
+  expect(mockRevealCode).toHaveBeenCalledWith('t1', expect.anything());
+  expect(renderer.root.findAll(node => node.props.testID === 'admin-joining-code')[0].props.children).toBe('AB2CD3');
+  await act(async () => { await button('Review deletion').props.onPress(); });
+  expect(button('Delete permanently').props.disabled).toBe(true);
+  act(() => {
+    input('Reason for deletion').props.onChangeText('Test cleanup');
+    input('Type the group name to confirm').props.onChangeText('First');
+  });
+  expect(button('Delete permanently').props.disabled).toBe(false);
+  await act(async () => { await button('Delete permanently').props.onPress(); });
+  expect(mockConfirmDeletion).toHaveBeenCalledWith('t1', {
+    review_id: 'review-1', group_name: 'First', reason: 'Test cleanup',
+  });
+  expect(input('Type the group name to confirm').props.value).toBe('');
+  expect(button('Delete permanently').props.disabled).toBe(true);
+  act(() => { input('Type the group name to confirm').props.onChangeText('First'); });
+  await act(async () => { await button('Delete permanently').props.onPress(); });
+  expect(mockConfirmDeletion).toHaveBeenLastCalledWith('t1', {
+    review_id: 'review-2', group_name: 'First', reason: 'Test cleanup',
+  });
+  expect(renderer.root.findAll(node => node.props.testID === 'admin-group-actions')).toHaveLength(0);
+  act(() => renderer.unmount());
 });
 
 it('loads once, keeps its cursor stable, and appends the next trip page', async () => {

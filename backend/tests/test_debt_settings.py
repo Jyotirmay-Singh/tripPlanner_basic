@@ -112,11 +112,13 @@ def test_admin_can_edit_other_settings_without_changing_mode(store):
     assert saved["version"] == 4
 
 
-def test_application_admin_retains_existing_override(store):
+def test_application_admin_cannot_change_debt_settings_without_group_authority(store):
     from config import SUPER_ADMIN_EMAIL
-    saved = asyncio.run(trips.update_trip("t1", TripUpdate(simplify_debts=False),
-                                         {"id": "operator", "email": SUPER_ADMIN_EMAIL, "role": "super_admin"}))
-    assert saved["simplify_debts"] is False
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(trips.update_trip("t1", TripUpdate(simplify_debts=False),
+                                     {"id": "operator", "email": SUPER_ADMIN_EMAIL, "role": "super_admin"}))
+    assert error.value.status_code == 403
+    assert "simplify_debts" not in store.doc
 
 
 def test_concurrent_balance_change_rejects_mode_update(store):
@@ -159,7 +161,7 @@ def test_setting_requires_a_real_boolean(invalid, model):
 
 def test_omitting_the_field_never_turns_it_back_on():
     assert "simplify_debts" not in TripUpdate(name="Trip").model_dump(exclude_unset=True)
-    trip = {"owner_id": "o", "admin_ids": ["a"], "user_ids": ["a", "m"]}
+    trip = {"owner_id": "o", "admin_ids": ["a"], "user_ids": ["o", "a", "m"]}
     assert can_change_debt_simplification(trip, {"id": "o"})
     assert not can_change_debt_simplification(trip, {"id": "a"})
     assert not can_change_debt_simplification(trip, {"id": "m"})

@@ -18,13 +18,14 @@ async def record_admin_action(
     resource_type: str = "trip",
     resource_id: Optional[str] = None,
     changed_fields: Optional[Iterable[str]] = None,
+    reason: Optional[str] = None,
     event_id: Optional[str] = None,
     session=None,
+    required: bool = False,
 ) -> None:
     """Best-effort append after a mutation, or strict insert within its transaction.
 
-    Values and request bodies are deliberately excluded.  The log records enough context to
-    identify the intervention without copying financial notes, chat text, receipt data, or tokens.
+    The log records operation metadata and an explicit deletion reason when supplied.
     """
     if not is_super_admin(user):
         return
@@ -42,11 +43,13 @@ async def record_admin_action(
         "changed_fields": sorted({str(field) for field in (changed_fields or []) if field}),
         "created_at": now_utc().isoformat(),
     }
+    if reason is not None:
+        document["reason"] = reason
     try:
         options = {"session": session} if session is not None else {}
         await db.admin_audit_logs.insert_one(document, **options)
     except Exception:
-        if session is not None:
+        if session is not None or required:
             raise
         # The domain mutation has already committed.  Never turn a successful write into a retryable
         # 500 (which could duplicate money movement); surface the audit outage to operators instead.

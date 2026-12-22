@@ -50,6 +50,8 @@ def public_chat_message(document: dict) -> dict:
     message = {key: value for key, value in document.items() if key != "_id"}
     if (message.get("sender_person_id") or "").startswith(SERVICE_SENDER_PREFIX):
         message["sender_name"] = SERVICE_DISPLAY_NAME
+        message["sender_person_id"] = "service"
+        message["sender_user_id"] = "service"
     if message.get("deleted_at"):
         message["text"] = None
     else:

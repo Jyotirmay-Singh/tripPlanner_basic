@@ -97,18 +97,20 @@ export type AccountDeletionImpact = {
 export type AdminTripSummary = {
   id: string;
   name: string;
-  code?: string | null;
-  start_date?: string | null;
-  end_date?: string | null;
-  travel_date?: string | null;
-  currency: string;
-  budget?: number | null;
+  status: 'active' | 'archived' | 'deleting';
+  creator_name?: string | null;
   created_at: string;
-  owner?: { id?: string | null; name?: string | null; email?: string | null } | null;
+  last_activity_at?: string | null;
   member_count: number;
   expense_count: number;
-  net_spend: number;
+  receipt_count: number;
+  payment_proof_count: number;
+  chat_bucket: '0' | '1–99' | '100–999' | '1,000+';
 };
+
+export type GroupDeletionReview =
+  | { status: 'ready' | 'deleting' | 'deleted'; group_name: string; review_id: string }
+  | { status: 'blocked'; group_name: string; message: string };
 
 export type AdminAuditEvent = {
   id: string;
@@ -120,6 +122,7 @@ export type AdminAuditEvent = {
   resource_type: string;
   resource_id?: string | null;
   changed_fields: string[];
+  reason?: string;
   created_at: string;
 };
 
@@ -386,6 +389,24 @@ export function listAdminTrips(options: {
   return api<AdminPage<AdminTripSummary>>(`/admin/trips?${query.toString()}`);
 }
 
+export function revealAdminJoiningCode(tripId: string, signal?: AbortSignal) {
+  return api<{ code: string }>(`/admin/trips/${encodeURIComponent(tripId)}/joining-code`, {
+    method: 'POST', signal,
+  });
+}
+
+export function previewAdminGroupDeletion(tripId: string) {
+  return api<GroupDeletionReview>(`/admin/trips/${encodeURIComponent(tripId)}/deletion/preview`, { method: 'POST' });
+}
+
+export function confirmAdminGroupDeletion(tripId: string, body: { review_id: string; group_name: string; reason: string }) {
+  return api<{ status: 'deleted' }>(`/admin/trips/${encodeURIComponent(tripId)}/deletion`, { method: 'POST', body });
+}
+
+export function retryAdminGroupDeletion(tripId: string) {
+  return api<{ status: 'deleted' }>(`/admin/trips/${encodeURIComponent(tripId)}/deletion/retry`, { method: 'POST' });
+}
+
 export function listAdminActivity(options: {
   cursor?: string | null;
   limit?: number;
@@ -634,8 +655,53 @@ export function reportedReceiptUrl(caseId: string, token: string) {
 export async function uploadReceipt(
   tripId: string,
   expenseId: string,
-  asset: { uri: string; mimeType?: string; fileName?: string }
+  asset: ImageUpload
 ): Promise<{ receipt_id: string }> {
+  return uploadImage(`/trips/${tripId}/expenses/${expenseId}/receipt`, 'POST', asset);
+}
+
+type ImageUpload = { uri: string; mimeType?: string; fileName?: string };
+export type PaymentProofKind = 'payment' | 'attempt';
+export type PaymentProofStatus = { id: string | null; can_attach: boolean };
+
+function proofPath(tripId: string, kind: PaymentProofKind, sourceId: string) {
+  return `/trips/${encodeURIComponent(tripId)}/payment-proofs/${kind}/${encodeURIComponent(sourceId)}`;
+}
+
+export function getPaymentProof(tripId: string, kind: PaymentProofKind, sourceId: string, signal?: AbortSignal) {
+  return api<PaymentProofStatus>(proofPath(tripId, kind, sourceId), { signal });
+}
+
+export function uploadPaymentProof(tripId: string, kind: PaymentProofKind, sourceId: string, asset: ImageUpload) {
+  return uploadImage<PaymentProofStatus>(proofPath(tripId, kind, sourceId), 'PUT', asset);
+}
+
+export function paymentProofImage(tripId: string, kind: PaymentProofKind, sourceId: string, signal?: AbortSignal) {
+  return readPrivateImage(`${proofPath(tripId, kind, sourceId)}/image`, signal);
+}
+
+export function reportedPaymentProofImage(caseId: string) {
+  return readPrivateImage(`/admin/safety/reports/${encodeURIComponent(caseId)}/payment-proof`);
+}
+
+async function readPrivateImage(path: string, signal?: AbortSignal): Promise<string> {
+  const token = await getToken();
+  const response = await fetch(`${backendBase()}/api${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    signal,
+  });
+  if (!response.ok) throw new Error(formatDetail(null, response.status));
+  const blob = await response.blob();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Payment proof could not be opened.'));
+    reader.onload = () => typeof reader.result === 'string'
+      ? resolve(reader.result) : reject(new Error('Payment proof could not be opened.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function uploadImage<T>(path: string, method: 'POST' | 'PUT', asset: ImageUpload): Promise<T> {
   const mime = asset.mimeType || 'image/jpeg';
   const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
   const name = asset.fileName || `receipt.${ext}`;
@@ -654,8 +720,8 @@ export async function uploadReceipt(
   }
 
   const t = await getToken();
-  const res = await fetch(`${BASE}/api/trips/${tripId}/expenses/${expenseId}/receipt`, {
-    method: 'POST',
+  const res = await fetch(`${backendBase()}/api${path}`, {
+    method,
     headers: t ? { Authorization: `Bearer ${t}` } : {},
     body: form,
   });
@@ -668,7 +734,7 @@ export async function uploadReceipt(
     err.data = data;
     throw err;
   }
-  return data as { receipt_id: string };
+  return data as T;
 }
 
 // Step 22: detach the receipt from an expense (deletes the GridFS file). Idempotent server-side.

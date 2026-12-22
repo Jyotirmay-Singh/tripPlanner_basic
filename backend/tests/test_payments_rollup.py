@@ -133,6 +133,7 @@ class TestCanRecordPayment:
 
     def test_linked_family_people_can_confirm_for_the_family_wallet(self):
         trip = self._trip()
+        trip["user_ids"].extend(["family-u-1", "family-u-2"])
         trip["members"].append({
             "id": "family", "kind": "family", "user_id": None,
             "family_member_user_ids": ["family-u-1", None, "family-u-2"],

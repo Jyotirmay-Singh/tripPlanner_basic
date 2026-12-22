@@ -615,10 +615,20 @@ async def update_payment_attempt_sender(
             "updated_at": timestamp.isoformat(),
             "expires_at": None,
         }
-        result = await db.payment_attempts.update_one(
-            {"id": attempt_id, "trip_id": trip_id, "status": "initiated"},
-            {"$set": updates},
-        )
+        async def report(session=None):
+            options = {"session": session} if session is not None else {}
+            if session is not None:
+                lock = await db.trips.update_one(
+                    {"id": trip_id, "user_ids": user["id"], "admin_deletion_id": {"$exists": False}},
+                    {"$inc": {"version": 1}}, session=session,
+                )
+                if not lock.matched_count:
+                    raise HTTPException(404, "Group not found")
+            return await db.payment_attempts.update_one(
+                {"id": attempt_id, "trip_id": trip_id, "status": "initiated"},
+                {"$set": updates}, **options,
+            )
+        result = await run_optional_transaction(report, report)
         if not _changed(result):
             fresh = await _attempt_or_404(trip_id, attempt_id)
             if fresh.get("status") == "awaiting_confirmation":

@@ -873,7 +873,7 @@ def test_current_reviewer_roles_and_outsider_access(monkeypatch, reviewer):
             _, request = await reviewed(database)
             intent = await workflow.create("t", request, {"id": "u_b"})
             actor = {"owner": "u_d", "trip_admin": "u_c", "super_admin": "operator", "outsider": "outsider"}[reviewer]
-            if reviewer == "outsider":
+            if reviewer in {"super_admin", "outsider"}:
                 with pytest.raises(HTTPException) as denied:
                     await workflow.approve("t", intent["id"], approval(intent), {"id": actor})
                 assert denied.value.status_code == 403

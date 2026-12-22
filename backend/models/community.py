@@ -41,7 +41,7 @@ class AgeCorrection(GuardianVerification):
 
 class CommunityReport(CommunityInput):
     client_report_id: UUID
-    target_type: Literal["message", "receipt", "user"]
+    target_type: Literal["message", "receipt", "payment_proof", "user"]
     target_id: str = Field(min_length=1, max_length=120)
     reason: Literal["harassment", "inappropriate", "spam", "privacy", "other"]
     details: str = Field(default="", max_length=2000)

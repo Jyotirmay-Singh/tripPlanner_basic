@@ -8,14 +8,14 @@ from starlette.websockets import WebSocketDisconnect
 from config import logger
 from database import db
 from models.chat import ChatMessageCreate, ChatMessagePatch, ChatReadIn
-from services.chat import SERVICE_SENDER_PREFIX, public_chat_message, resolve_chat_sender
+from services.chat import public_chat_message, resolve_chat_sender
 from services.chat_realtime import chat_connections
+from services.ledger_transactions import run_optional_transaction
 from services.push_notifications import enqueue_notification_event
 from services.admin_audit import record_admin_action
 from utils.common import gen_id, now_utc
-from utils.display_names import SERVICE_DISPLAY_NAME
 from utils.deps import get_current_user, _trip_or_404, _trip_owner_or_403
-from utils.permissions import is_super_admin
+from utils.permissions import can_view
 from utils.security import decode_token, validate_session
 from services.community_safety import require_community_access, chat_recipient_allowed
 
@@ -32,7 +32,9 @@ async def _chat_state(trip_id: str) -> dict:
 
 async def _broadcast(trip: dict, event: dict) -> None:
     # Re-read access before fan-out so a removal racing a message mutation cannot receive the event.
-    current = await db.trips.find_one({"id": trip["id"]}, {"_id": 0, "user_ids": 1})
+    current = await db.trips.find_one(
+        {"id": trip["id"], "admin_deletion_id": {"$exists": False}}, {"_id": 0, "user_ids": 1},
+    )
     async def can_receive(user_id):
         return await chat_recipient_allowed(db, user_id)
     await chat_connections.broadcast(
@@ -103,13 +105,6 @@ async def create_chat_message(
     trip = await _trip_or_404(trip_id, user)
     await require_community_access(db, user, "chat")
     sender = resolve_chat_sender(trip, user["id"])
-    if not sender and is_super_admin(user):
-        sender = {
-            "sender_person_id": f"{SERVICE_SENDER_PREFIX}{user['id']}",
-            "sender_name": SERVICE_DISPLAY_NAME,
-            "sender_family_id": None,
-            "sender_family_name": None,
-        }
     if not sender:
         raise HTTPException(409, "Your account is not linked to a person in this group")
 
@@ -130,21 +125,10 @@ async def create_chat_message(
         )
         return public_chat_message(existing)
 
-    counter = await db.chat_counters.find_one_and_update(
-        {"trip_id": trip_id},
-        {
-            "$inc": {"latest_sequence": 1},
-            "$setOnInsert": {"cleared_through_sequence": 0},
-        },
-        upsert=True,
-        return_document=ReturnDocument.AFTER,
-    )
-    sequence = counter["latest_sequence"]
     doc = {
         "id": gen_id(),
         "client_message_id": client_message_id,
         "trip_id": trip_id,
-        "sequence": sequence,
         "sender_user_id": user["id"],
         **sender,
         "text": body.text,
@@ -152,8 +136,21 @@ async def create_chat_message(
         "edited_at": None,
         "deleted_at": None,
     }
+
+    async def persist(session=None):
+        options = {"session": session} if session is not None else {}
+        if session is not None:
+            await _claim_chat_write(trip_id, user, session)
+        counter = await db.chat_counters.find_one_and_update(
+            {"trip_id": trip_id},
+            {"$inc": {"latest_sequence": 1}, "$setOnInsert": {"cleared_through_sequence": 0}},
+            upsert=True, return_document=ReturnDocument.AFTER, **options,
+        )
+        doc["sequence"] = counter["latest_sequence"]
+        await db.chat_messages.insert_one(dict(doc), **options)
+
     try:
-        await db.chat_messages.insert_one(doc)
+        await run_optional_transaction(persist, persist)
     except DuplicateKeyError:
         # A concurrent retry can win the unique idempotency index between our read and insert.
         existing = await db.chat_messages.find_one(
@@ -175,7 +172,7 @@ async def create_chat_message(
 
     # If an owner cleared through this sequence while insertion was in flight, do not resurrect it.
     current_state = await _chat_state(trip_id)
-    if sequence <= current_state.get("cleared_through_sequence", 0):
+    if doc["sequence"] <= current_state.get("cleared_through_sequence", 0):
         await db.chat_messages.delete_one({"id": doc["id"]})
         raise HTTPException(409, "Chat was cleared while this message was sending. Retry to send it now.")
 
@@ -197,7 +194,7 @@ async def create_chat_message(
         "chat.message_ack trip_id=%s client_message_id=%s sequence=%s idempotent=false",
         trip_id,
         client_message_id,
-        sequence,
+        doc["sequence"],
     )
     return public
 
@@ -212,16 +209,13 @@ async def update_chat_message(
     trip = await _trip_or_404(trip_id, user)
     await require_community_access(db, user, "chat")
     message = await _message_or_404(trip_id, message_id)
-    can_moderate = is_super_admin(user)
-    if message.get("sender_user_id") != user["id"] and not can_moderate:
+    if message.get("sender_user_id") != user["id"]:
         raise HTTPException(403, "You can only edit your own messages")
     if message.get("deleted_at"):
         raise HTTPException(409, "Deleted messages cannot be edited")
 
     edited_at = now_utc().isoformat()
-    update_filter = {"id": message_id, "trip_id": trip_id, "deleted_at": None}
-    if not can_moderate:
-        update_filter["sender_user_id"] = user["id"]
+    update_filter = {"id": message_id, "trip_id": trip_id, "deleted_at": None, "sender_user_id": user["id"]}
     updated = await db.chat_messages.find_one_and_update(
         update_filter,
         {"$set": {"text": body.text, "edited_at": edited_at}},
@@ -250,8 +244,14 @@ async def delete_chat_message(
 ):
     trip = await _trip_or_404(trip_id, user)
     message = await _message_or_404(trip_id, message_id)
-    if message.get("sender_user_id") != user["id"] and not is_super_admin(user):
+    if message.get("sender_user_id") != user["id"]:
         raise HTTPException(403, "You can only delete your own messages")
+    return await _tombstone_chat_message(trip, message, user)
+
+
+async def _tombstone_chat_message(trip: dict, message: dict, user: dict) -> dict:
+    """Shared mutation after sender authorization or an authorized reported-content decision."""
+    trip_id, message_id = trip["id"], message["id"]
     mutated = not message.get("deleted_at")
     if mutated:
         deleted_at = now_utc().isoformat()
@@ -314,35 +314,48 @@ async def mark_chat_read(trip_id: str, body: ChatReadIn, user=Depends(get_curren
         if not exists:
             raise HTTPException(400, "Read position is not a message in this group")
     through = max(body.through_sequence, state.get("cleared_through_sequence", 0))
-    await db.chat_reads.update_one(
-        {"trip_id": trip_id, "user_id": user["id"]},
-        {
-            "$max": {"last_read_sequence": through},
-            "$set": {"updated_at": now_utc().isoformat()},
-            "$setOnInsert": {"id": gen_id()},
-        },
-        upsert=True,
-    )
+    async def persist(session=None):
+        options = {"session": session} if session is not None else {}
+        if session is not None:
+            await _claim_chat_write(trip_id, user, session)
+        await db.chat_reads.update_one(
+            {"trip_id": trip_id, "user_id": user["id"]},
+            {"$max": {"last_read_sequence": through}, "$set": {"updated_at": now_utc().isoformat()},
+             "$setOnInsert": {"id": gen_id()}},
+            upsert=True, **options,
+        )
+    await run_optional_transaction(persist, persist)
     return {"ok": True, "last_read_sequence": through}
+
+
+async def _claim_chat_write(trip_id, user, session):
+    """Serialize chat upserts with permanent group removal."""
+    result = await db.trips.update_one(
+        {"id": trip_id, "user_ids": user["id"], "admin_deletion_id": {"$exists": False}},
+        {"$inc": {"chat_write_version": 1}}, session=session,
+    )
+    if not result.matched_count:
+        raise HTTPException(404, "Group not found")
 
 
 @router.delete("/trips/{trip_id}/chat/history")
 async def clear_chat_history(trip_id: str, user=Depends(get_current_user)):
     trip = await _trip_owner_or_403(trip_id, user)
-    state = await db.chat_counters.find_one_and_update(
-        {"trip_id": trip_id},
-        [
-            {
-                "$set": {
-                    "latest_sequence": {"$ifNull": ["$latest_sequence", 0]},
-                    "cleared_through_sequence": {"$ifNull": ["$latest_sequence", 0]},
-                }
-            }
-        ],
-        upsert=True,
-        return_document=ReturnDocument.AFTER,
-    )
-    boundary = state.get("cleared_through_sequence", 0)
+    async def clear(session=None):
+        options = {"session": session} if session is not None else {}
+        if session is not None:
+            await _claim_chat_write(trip_id, user, session)
+        state = await db.chat_counters.find_one_and_update(
+            {"trip_id": trip_id},
+            [{"$set": {
+                "latest_sequence": {"$ifNull": ["$latest_sequence", 0]},
+                "cleared_through_sequence": {"$ifNull": ["$latest_sequence", 0]},
+            }}],
+            upsert=True, return_document=ReturnDocument.AFTER, **options,
+        )
+        return state.get("cleared_through_sequence", 0)
+
+    boundary = await run_optional_transaction(clear, clear)
     await db.chat_messages.delete_many({"trip_id": trip_id, "sequence": {"$lte": boundary}})
     await _broadcast(
         trip, {"type": "chat.cleared", "data": {"through_sequence": boundary}}
@@ -400,20 +413,18 @@ async def chat_websocket(websocket: WebSocket, trip_id: str):
         except HTTPException as failure:
             await websocket.close(code=4401 if failure.status_code == 401 else 4403)
             return
-        trip = await db.trips.find_one({"id": trip_id}, {"_id": 0, "user_ids": 1})
-        if not trip or (
-            user["id"] not in trip.get("user_ids", []) and not is_super_admin(user)
-        ):
+        trip = await db.trips.find_one({"id": trip_id}, {"_id": 0, "user_ids": 1, "admin_deletion_id": 1})
+        if not trip or trip.get("admin_deletion_id"):
+            await websocket.close(code=4404)
+            return
+        if not can_view(trip, user):
             logger.warning(
                 "chat.websocket_rejected trip_id=%s reason=permission_denied close_code=4403",
                 trip_id,
             )
             await websocket.close(code=4403)
             return
-        if is_super_admin(user):
-            await chat_connections.connect(trip_id, user["id"], websocket, privileged=True)
-        else:
-            await chat_connections.connect(trip_id, user["id"], websocket)
+        await chat_connections.connect(trip_id, user["id"], websocket)
         connected = True
         # The connection is registered before this recheck, so a reset racing the initial
         # authentication either closes it through revoke_user or fails this version check.

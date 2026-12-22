@@ -15,6 +15,7 @@ from services.coverage_allocations import (
 from services.coverage_journal import append_coverage_event, run_snapshot_transaction
 from services.coverage_support import REVIEW_ERROR_MESSAGES, CoverageError, fingerprint, money, stable_id, timestamp, whole_units
 from services.expense_coverage import build_coverage_snapshot, _components, _review
+from services.group_history import public_group_action
 from services.ledger_snapshot import load_ledger
 from services.ledger_transactions import TransactionUnavailableError, is_retryable_transaction_error
 from services.payment_idempotency import payment_protocol_ready
@@ -27,7 +28,7 @@ from utils.money_policy import whole_money
 from utils.permissions import can_record_payment, is_linked_to_member, role_of
 from utils.upi_rules import normalize_upi_id
 
-ADMIN_ROLES = {"owner", "admin", "super_admin"}
+ADMIN_ROLES = {"owner", "admin"}
 ACTIVE = {"initiated", "reported", "awaiting_confirmation", "needs_review", "awaiting_consent"}
 
 
@@ -145,7 +146,7 @@ def public_intent(intent):
         "unsent_resolved",
     )} | {"approvals": [{key: deepcopy(action.get(key)) for key in (
         "scope", "action", "leg_id", "person_id", "created_at", "actor_role",
-    ) if key in action} for action in intent.get("approvals", [])],
+    ) if key in action} for action in map(public_group_action, intent.get("approvals", []))],
     "cash_legs": [{key: deepcopy(leg.get(key)) for key in (
         "id", "from_member_id", "to_member_id", "amount", "dependency", "receipt_status", "source_id",
         "payment_attempt_id", "actual_payer_person_id", "actual_receiver_person_id", "approval_outcome",
@@ -207,9 +208,12 @@ async def detail(trip_id, intent_id, user):
                 and ((action.get("resource_binding") or {}).get("leg_id") == leg["id"]
                      or (action.get("operation") == "settlement.intent.create" and not leg.get("dependency")))), None)
             # Expose attribution for this authorized report without exposing other legs' requests.
-            report["reporting_actor_snapshot"] = ({"name": reporting.get("actor_name_snapshot"),
-                "role": reporting.get("actor_role")} if reporting else None)
-        response["action_history"] = [action for action in actions
+            public_actor = public_group_action(reporting) if reporting else {}
+            report["reporting_actor_snapshot"] = ({"name": public_actor.get("actor_name_snapshot"),
+                "role": public_actor.get("actor_role")} if public_actor.get("actor_user_id") else None)
+            if reporting and "actor_user_id" not in public_actor:
+                report.pop("reported_by", None)
+        response["action_history"] = [public_group_action(action) for action in actions
             if role_of(trip, actor) in ADMIN_ROLES or action.get("actor_user_id") == actor["id"] or
             (action.get("request") or {}).get("leg_id") in readable_legs or
             (action.get("resource_binding") or {}).get("leg_id") in readable_legs]

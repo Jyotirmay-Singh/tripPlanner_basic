@@ -14,9 +14,10 @@ from services.join_requests import (
     request_payload,
 )
 from services.push_notifications import enqueue_notification_event
-from services.invites import record_invite_use, resolve_join_credential
+from services.invites import record_invite_use, require_join_access, resolve_join_credential
 from utils.deps import _trip_admin_or_403, get_current_user
 from services.admin_audit import record_admin_action
+from utils.permissions import is_super_admin
 
 
 router = APIRouter()
@@ -38,6 +39,7 @@ async def request_existing_person(
     user=Depends(get_current_user),
 ):
     trip, invite = await resolve_join_credential(body.code, body.invite_token)
+    require_join_access(trip, user)
     document, created = await create_request(
         trip, user, body.member_id, body.family_member_id,
         invite_id=invite.get("id") if invite else None,
@@ -56,12 +58,12 @@ async def request_existing_person(
 
 @router.get("/trips/join-requests/{request_id}")
 async def get_own_join_request(request_id: str, user=Depends(get_current_user)):
-    return request_payload(await get_request_for_user(request_id, user["id"]))
+    return request_payload(await get_request_for_user(request_id, user["id"]), include_code=not is_super_admin(user))
 
 
 @router.delete("/trips/join-requests/{request_id}")
 async def cancel_own_join_request(request_id: str, user=Depends(get_current_user)):
-    return request_payload(await cancel_request(request_id, user["id"]))
+    return request_payload(await cancel_request(request_id, user["id"]), include_code=not is_super_admin(user))
 
 
 @router.get("/trips/{trip_id}/join-requests")

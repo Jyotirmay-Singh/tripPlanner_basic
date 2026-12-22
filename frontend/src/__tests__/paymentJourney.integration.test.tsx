@@ -26,6 +26,8 @@ jest.mock('../ui/Button', () => ({ __esModule: true, default: (p: any) => requir
 jest.mock('../ui/Input', () => ({ __esModule: true, default: (p: any) => require('react').createElement('Input', p) }));
 
 type Actor = 'payer' | 'receiver' | 'admin' | 'outsider' | 'secondPayer' | 'secondReceiver';
+
+jest.mock('../PaymentProofButton', () => () => null);
 type Case = { trip: SettlementTrip; expenseId: string; payerWallet: string; receiverWallet: string; seededIntentId?: string };
 const fixturePath = process.env.PAYMENT_JOURNEY_FIXTURE;
 const fixture: { users: Record<Actor, { id: string; token: string }>; cases: Record<string, Case> } = fixturePath

@@ -340,8 +340,19 @@ export async function loadTripReadBundle<TTrip, TExpense, TBalances, TSpend, TPa
   tripId: string,
   preferCache = false,
 ): Promise<ReadResult<CompleteTrip<TTrip, TExpense, TBalances, TSpend, TPayment>>> {
+  async function readMemberBundle() {
+    const snapshot = await offlineStore.getTripReadBundle(accountId, tripId);
+    const payload = snapshot?.payload;
+    const trip = isObject(payload) && isObject(payload.trip) ? payload.trip : null;
+    // Earlier builds could save full nonmember groups while browsing as an app admin.
+    if (Array.isArray(trip?.user_ids) && !trip.user_ids.includes(accountId)) {
+      await forgetTrip(accountId, tripId);
+      return null;
+    }
+    return snapshot;
+  }
   if (preferCache) {
-    return cached(() => offlineStore.getTripReadBundle(accountId, tripId), { code: 'network' });
+    return cached(readMemberBundle, { code: 'network' });
   }
   const paths = [
     `/trips/${tripId}`,
@@ -365,7 +376,7 @@ export async function loadTripReadBundle<TTrip, TExpense, TBalances, TSpend, TPa
       error: failureMessage(accessFailure), authoritativeError: true, ...failureDetails(accessFailure) };
   }
   if (failures.length) {
-    return cached(() => offlineStore.getTripReadBundle(accountId, tripId), failures[0]);
+    return cached(readMemberBundle, failures[0]);
   }
   try {
     const values = results.map((result) => (result as PromiseFulfilledResult<unknown>).value);

@@ -12,7 +12,7 @@ from utils.common import gen_id, gen_trip_code
 from utils.date_rules import assert_valid_range, ensure_date_range
 from utils.deps import get_current_user, _trip_or_404, _trip_admin_or_403, _trip_owner_or_403
 from utils.email_rules import assert_gmail, normalize_email
-from utils.permissions import can_change_debt_simplification, is_super_admin
+from utils.permissions import can_change_debt_simplification, can_view, is_super_admin
 from utils.members import (
     assert_unique_email_in_trip,
     assign_family_member_ids,
@@ -29,7 +29,7 @@ from services.join_requests import (
     existing_people,
     request_payload as join_request_payload,
 )
-from services.invites import TRIP_PUBLIC_PROJECTION, record_invite_use, resolve_join_credential, revoke_trip_invites
+from services.invites import TRIP_PUBLIC_PROJECTION, record_invite_use, require_join_access, resolve_join_credential, revoke_trip_invites
 from services.push_notifications import enqueue_notification_event
 from services.admin_audit import record_admin_action
 from services.receipts import delete_receipts_for_trip
@@ -139,7 +139,7 @@ async def create_trip(body: TripIn, user=Depends(get_current_user)):
         "start_date": start_date, "end_date": end_date,
         "budget": budget, "currency": currency,
         "simplify_debts": body.simplify_debts,
-        "owner_id": user["id"], "user_ids": [user["id"]],
+        "owner_id": user["id"], "creator_id": user["id"], "user_ids": [user["id"]],
         "admin_ids": [user["id"]],
         "members": [owner_member],
         "created_at": created_at,
@@ -174,7 +174,7 @@ async def create_trip(body: TripIn, user=Depends(get_current_user)):
 
 @router.get("/trips")
 async def list_trips(user=Depends(get_current_user)):
-    cur = db.trips.find({"user_ids": user["id"]}, TRIP_PUBLIC_PROJECTION).sort([
+    cur = db.trips.find({"user_ids": user["id"], "admin_deletion_id": {"$exists": False}}, TRIP_PUBLIC_PROJECTION).sort([
         ("last_activity_at", -1), ("created_at", -1), ("id", -1),
     ])
     trips = await cur.to_list(None)
@@ -233,7 +233,7 @@ async def update_trip(trip_id: str, body: TripUpdate, user=Depends(get_current_u
     if updates:
         query = {"id": trip_id}
         mutation = {"$set": updates}
-        if "simplify_debts" in supplied and not is_super_admin(user):
+        if "simplify_debts" in supplied:
             query["owner_id"] = user["id"]
         if "simplify_debts" in supplied:
             query["version"] = trip["version"] if "version" in trip else {"$exists": False}
@@ -283,7 +283,7 @@ async def delete_trip(trip_id: str, user=Depends(get_current_user), body: Correc
         if result.deleted_count != 1:
             raise HTTPException(409, "Group settings or balances changed. Refresh and try again.")
         for collection in (
-            "expenses", "settlements", "payments", "payment_attempts", "join_requests",
+            "expenses", "settlements", "payments", "payment_attempts", "payment_proofs", "join_requests",
             "notification_outbox", "chat_messages", "chat_reads", "chat_counters",
         ):
             await getattr(db, collection).delete_many({"trip_id": trip_id}, **options)
@@ -330,7 +330,8 @@ async def _claim_member(trip, members, user, user_email, body) -> bool:
             {
                 "id": trip["id"],
                 "user_ids": {"$ne": user["id"]},
-                "members": {"$elemMatch": {"id": target["id"], "user_id": None}},
+                "admin_deletion_id": {"$exists": False},
+                "members": {"$elemMatch": {"id": target["id"], "user_id": None, "email": target.get("email")}},
             },
             with_trip_activity({
                 "$addToSet": {"user_ids": user["id"]},
@@ -343,7 +344,7 @@ async def _claim_member(trip, members, user, user_email, body) -> bool:
     if res.modified_count == 0:
         # Lost the race (or already linked): succeed only if it ended up linked to US.
         fresh = await db.trips.find_one({"id": trip["id"]}, {"_id": 0})
-        cur = next((m for m in fresh.get("members", []) if m["id"] == target["id"]), None)
+        cur = next((m for m in (fresh or {}).get("members", []) if m["id"] == target["id"]), None)
         if cur and cur.get("user_id") == user["id"]:
             return False
         await rollback_claim(reservation)
@@ -367,6 +368,8 @@ async def _claim_sub_member(trip, members, user, user_email, body) -> bool:
     if body.family_member_id not in ids:
         raise HTTPException(404, "Family member not found")
     idx = ids.index(body.family_member_id)
+    stored_ids = family.get("family_member_ids") or []
+    stored_slot_id = stored_ids[idx] if idx < len(stored_ids) else None
     emails = family.get("family_member_emails") or []
     uids = family.get("family_member_user_ids") or []
     sub_email = emails[idx] if idx < len(emails) else None
@@ -390,8 +393,10 @@ async def _claim_sub_member(trip, members, user, user_email, body) -> bool:
         # Atomic: only while this exact slot is still unclaimed (null or absent). Set just the one
         # index so a concurrent claim of a different slot in the same family is not clobbered.
         res = await db.trips.update_one(
-            {"id": trip["id"], "user_ids": {"$ne": user["id"]}, "members": {"$elemMatch": {
-                "id": family["id"], f"family_member_user_ids.{idx}": None}}},
+            {"id": trip["id"], "user_ids": {"$ne": user["id"]}, "admin_deletion_id": {"$exists": False},
+             "members": {"$elemMatch": {"id": family["id"], f"family_member_ids.{idx}": stored_slot_id,
+                                       f"family_member_user_ids.{idx}": None,
+                                       f"family_member_emails.{idx}": sub_email}}},
             with_trip_activity({
                 "$addToSet": {"user_ids": user["id"]},
                 "$set": {f"members.$.family_member_user_ids.{idx}": user["id"]},
@@ -403,7 +408,7 @@ async def _claim_sub_member(trip, members, user, user_email, body) -> bool:
     if res.modified_count == 0:
         # Lost the race (or already linked): succeed only if this slot ended up linked to US.
         fresh = await db.trips.find_one({"id": trip["id"]}, {"_id": 0})
-        fam = next((m for m in fresh.get("members", []) if m["id"] == family["id"]), None)
+        fam = next((m for m in (fresh or {}).get("members", []) if m["id"] == family["id"]), None)
         fu = (fam or {}).get("family_member_user_ids") or []
         if idx < len(fu) and fu[idx] == user["id"]:
             return False
@@ -685,6 +690,12 @@ async def _apply_mode(trip, members, user, user_email, body) -> bool:
     return result.modified_count > 0
 
 
+async def _assigned_join_profiles(trip, user):
+    if trip.get("admin_deletion_id") or activated(trip):
+        require_join_access(trip, user)
+    return [row for row in await existing_people(trip, user["email"]) if row["resolution"] == "direct"]
+
+
 @router.post("/trips/join")
 async def join_trip(body: JoinRequest, user=Depends(get_current_user), background_tasks: BackgroundTasks = None):
     # Step 12 + Phase 11: join is self-service (the trip code is the authorization); the joiner
@@ -695,6 +706,13 @@ async def join_trip(body: JoinRequest, user=Depends(get_current_user), backgroun
     # same-email identity. action=claim/join_new drive the wizard; action=None keeps the legacy
     # contract, hardened the same way.
     trip, invite = await resolve_join_credential(body.code, body.invite_token)
+    assigned_profile = False
+    if is_super_admin(user) and not can_view(trip, user) and body.action == "claim":
+        assigned_profile = any(
+            (row["member_id"], row.get("family_member_id")) == (body.member_id, body.family_member_id)
+            for row in await _assigned_join_profiles(trip, user)
+        )
+    require_join_access(trip, user, assigned_profile=assigned_profile)
     if user["id"] in trip.get("user_ids", []):
         await sync_mobile_claim(trip, user)
         await cancel_pending_after_join(trip["id"], user["id"])
@@ -761,8 +779,11 @@ async def join_preview(body: JoinPreviewRequest, user=Depends(get_current_user))
     # Step 12: read-only context for the join wizard. Resolve by code (no membership
     # required — the code is the authorization) and surface the family link targets.
     trip, invite = await resolve_join_credential(body.code, body.invite_token)
+    assigned_only = is_super_admin(user) and not can_view(trip, user)
+    assigned = await _assigned_join_profiles(trip, user) if assigned_only else []
+    require_join_access(trip, user, assigned_profile=bool(assigned))
     ensure_date_range(trip)
-    members = trip.get("members", [])
+    members = [] if assigned_only else trip.get("members", [])
     user_email = normalize_email(user["email"])
     # Phase 27: emails identify a person, never a family, so "join existing family" links to a
     # specific UNCLAIMED member slot. Surface each family's open slots (a slot with no linked account)
@@ -786,7 +807,7 @@ async def join_preview(body: JoinPreviewRequest, user=Depends(get_current_user))
         })
     # V2 exposes every unlinked person without revealing their saved email. Exact-email matches
     # remain immediate claims; blank/different-email rows are approval requests.
-    people = await existing_people(trip, user_email)
+    people = assigned if assigned_only else await existing_people(trip, user_email)
     direct_matches = [row for row in people if row["resolution"] == "direct"]
     if direct_matches:
         direct = direct_matches[0]
@@ -798,7 +819,7 @@ async def join_preview(body: JoinPreviewRequest, user=Depends(get_current_user))
             "family_name": direct.get("family_name"),
             "family_member_id": direct.get("family_member_id"),
             "has_financial_history": direct.get("has_financial_history", False),
-            "can_replace": direct.get("can_replace", False),
+            "can_replace": not assigned_only and direct.get("can_replace", False),
         }
         match_conflicts = [
             {
@@ -812,15 +833,16 @@ async def join_preview(body: JoinPreviewRequest, user=Depends(get_current_user))
     else:
         match = None
         match_conflicts = None
-    pending = await active_join_request(trip["id"], user["id"])
+    pending = None if assigned_only else await active_join_request(trip["id"], user["id"])
     # Back-compat: `matched_family` (the retired whole-family-entity match) is always null now.
     matched_family = None
     return {
         "trip": {
             "id": trip["id"], "name": trip["name"],
             **({"code": trip["code"]} if not invite else {}),
-            "start_date": trip.get("start_date"), "end_date": trip.get("end_date"),
-            "currency": trip.get("currency"),
+            "start_date": None if assigned_only else trip.get("start_date"),
+            "end_date": None if assigned_only else trip.get("end_date"),
+            "currency": None if assigned_only else trip.get("currency"),
             "member_count": len(members),
         },
         "already_member": user["id"] in trip.get("user_ids", []),

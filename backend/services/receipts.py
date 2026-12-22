@@ -51,6 +51,14 @@ def validate_receipt_upload(content_type: Optional[str], size: int) -> None:
 async def store_receipt(*, expense_id: str, trip_id: str, user_id: str,
                         filename: Optional[str], content_type: str, data: bytes) -> str:
     """Write ``data`` into the receipts bucket and return the new UUID receipt id."""
+    return await store_private_image(
+        trip_id=trip_id, user_id=user_id, filename=filename, content_type=content_type,
+        data=data, metadata={"expense_id": expense_id},
+    )
+
+
+async def store_private_image(*, trip_id: str, user_id: str, filename: Optional[str],
+                              content_type: str, data: bytes, metadata: dict) -> str:
     receipt_id = gen_id()
     ct = _normalize_type(content_type)
     name = filename or f"receipt-{receipt_id}.{_EXT_BY_TYPE.get(ct, 'jpg')}"
@@ -59,8 +67,8 @@ async def store_receipt(*, expense_id: str, trip_id: str, user_id: str,
         name,
         io.BytesIO(data),
         metadata={
+            **metadata,
             "trip_id": trip_id,
-            "expense_id": expense_id,
             "content_type": ct,
             "uploaded_by": user_id,
             "uploaded_at": now_utc().isoformat(),

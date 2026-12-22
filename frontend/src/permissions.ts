@@ -17,16 +17,14 @@ export type TripLike = {
 /**
  * Allow the creator, accounts linked to the creator's current family in this trip,
  * and admins to edit/delete. The payer and split participants do not grant access.
- * Legacy rows without `created_by` remain admin-only. A missing user cannot modify
- * unless the server has verified that they are the application admin.
+ * Legacy rows without `created_by` remain group-admin-only.
  */
 export function canModifyExpense(
   expense: ExpenseLike,
   userId: string | undefined,
   trip: TripLike,
-  isSuperAdmin = false,
+  _isSuperAdmin = false,
 ): boolean {
-  if (isSuperAdmin) return true;
   if (!userId) return false;
   const creatorId = expense.created_by;
   if (creatorId === userId || trip.owner_id === userId
@@ -40,7 +38,7 @@ export function canModifyExpense(
 // ---------------------------------------------------------------------------
 // Trip role matrix (mirror of backend/utils/permissions.py)
 // ---------------------------------------------------------------------------
-export type Role = 'super_admin' | 'owner' | 'admin' | 'member';
+export type Role = 'owner' | 'admin' | 'member';
 export type RoleTrip = {
   owner_id?: string | null;
   admin_ids?: string[] | null;
@@ -56,9 +54,8 @@ export type RoleTrip = {
 export function roleOf(
   trip: RoleTrip,
   userId: string | undefined,
-  isSuperAdmin = false,
+  _isSuperAdmin = false,
 ): Role | null {
-  if (isSuperAdmin) return 'super_admin';
   if (!userId) return null;
   if (trip.owner_id && trip.owner_id === userId) return 'owner';
   if ((trip.admin_ids ?? []).includes(userId)) return 'admin';
@@ -71,20 +68,20 @@ export function canManageMembers(
   trip: RoleTrip, userId: string | undefined, isSuperAdmin = false,
 ): boolean {
   const r = roleOf(trip, userId, isSuperAdmin);
-  return r === 'super_admin' || r === 'owner' || r === 'admin';
+  return r === 'owner' || r === 'admin';
 }
 export function canEditTripSettings(
   trip: RoleTrip, userId: string | undefined, isSuperAdmin = false,
 ): boolean {
   const r = roleOf(trip, userId, isSuperAdmin);
-  return r === 'super_admin' || r === 'owner' || r === 'admin';
+  return r === 'owner' || r === 'admin';
 }
 
 export function canChangeDebtSimplification(
   trip: RoleTrip, userId: string | undefined, isSuperAdmin = false,
 ): boolean {
   const r = roleOf(trip, userId, isSuperAdmin);
-  return r === 'super_admin' || r === 'owner';
+  return r === 'owner';
 }
 
 /**
@@ -132,9 +129,8 @@ export function canRecordPayment(
   toMemberId: string,
   userId: string | undefined,
   members: { id: string; kind?: string; user_id?: string | null; family_member_user_ids?: (string | null)[] }[],
-  isSuperAdmin = false,
+  _isSuperAdmin = false,
 ): boolean {
-  if (isSuperAdmin) return true;
   if (!userId) return false;
   const r = roleOf(trip, userId);
   if (r === 'owner' || r === 'admin') return true;
@@ -161,9 +157,8 @@ export function canReviewUpiAttempt(
     user_id?: string | null;
     family_member_user_ids?: (string | null)[];
   }[],
-  isSuperAdmin = false,
+  _isSuperAdmin = false,
 ): boolean {
-  if (isSuperAdmin) return true;
   if (!userId) return false;
   const role = roleOf(trip, userId);
   if (role === 'owner' || role === 'admin') return true;
@@ -206,17 +201,17 @@ export function canManageAdmins(
   trip: RoleTrip, userId: string | undefined, isSuperAdmin = false,
 ): boolean {
   const role = roleOf(trip, userId, isSuperAdmin);
-  return role === 'super_admin' || role === 'owner';
+  return role === 'owner';
 }
 export function canTransferOwnership(
   trip: RoleTrip, userId: string | undefined, isSuperAdmin = false,
 ): boolean {
   const role = roleOf(trip, userId, isSuperAdmin);
-  return role === 'super_admin' || role === 'owner';
+  return role === 'owner';
 }
 export function canDeleteTrip(
   trip: RoleTrip, userId: string | undefined, isSuperAdmin = false,
 ): boolean {
   const role = roleOf(trip, userId, isSuperAdmin);
-  return role === 'super_admin' || role === 'owner';
+  return role === 'owner';
 }

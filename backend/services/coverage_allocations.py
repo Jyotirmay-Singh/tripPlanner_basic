@@ -20,10 +20,8 @@ def _accounts(trip):
 
 
 def _current_access(trip, actor):
-    from utils.permissions import is_super_admin, role_of, viewer_id
-    return role_of(trip, actor) is not None and (
-        is_super_admin(actor) or viewer_id(actor) in trip.get("user_ids", [])
-    )
+    from utils.permissions import can_view
+    return can_view(trip, actor)
 
 
 def _requirements(snapshot, lines, mode):
@@ -393,7 +391,7 @@ def validate_allocation_bundle(snapshot, plan, uses, approvals, actors):
     bound = [approval for approval in approvals if approval.get("plan_hash") == plan["plan_hash"]]
     def admin(approval):
         actor = actors.get(approval.get("actor_user_id"))
-        return _current_access(snapshot.ledger.trip, actor) and role_of(snapshot.ledger.trip, actor) in {"owner", "admin", "super_admin"}
+        return _current_access(snapshot.ledger.trip, actor) and role_of(snapshot.ledger.trip, actor) in {"owner", "admin"}
     for leg in plan["cash_legs"]:
         if not any(approval.get("scope") == "receipt" and approval.get("leg_id") == leg["id"]
                    and approval.get("action") == "confirmed"

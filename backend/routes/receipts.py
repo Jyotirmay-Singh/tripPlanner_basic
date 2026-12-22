@@ -6,12 +6,13 @@ from fastapi import APIRouter, HTTPException, Depends, Header, UploadFile, File
 from fastapi.responses import StreamingResponse
 
 from database import db
-from utils.deps import get_current_user, _trip_or_404, _expense_or_404, _expense_modify_or_403
+from utils.deps import get_current_user, require_super_admin, _trip_or_404, _expense_or_404, _expense_modify_or_403
 from utils.security import decode_token, validate_session
 from services.receipts import (
     validate_receipt_upload,
     store_receipt,
     read_receipt,
+    delete_receipt,
     delete_receipts_for_expense,
     decode_data_uri,
 )
@@ -19,7 +20,6 @@ from services.admin_audit import record_admin_action
 from services.settlement_write_guard import activated
 from services.receipt_versions import switch
 from services.community_safety import require_community_access
-from utils.permissions import is_super_admin
 
 router = APIRouter()
 
@@ -52,8 +52,7 @@ async def _resolve_user(token: Optional[str], authorization: Optional[str]) -> d
 async def inspect_reported_receipt(case_id: str, token: Optional[str] = None,
                                   authorization: Optional[str] = Header(None)):
     user = await _resolve_user(token, authorization)
-    if not is_super_admin(user):
-        raise HTTPException(403, "Application administrator access is required")
+    await require_super_admin(user)
     case = await db.community_reports.find_one({"id": case_id, "target_type": "receipt"})
     if not case:
         raise HTTPException(404, "Receipt report not found")
@@ -81,26 +80,40 @@ async def upload_receipt(trip_id: str, expense_id: str, file: UploadFile = File(
     await require_community_access(db, user, "receipts")
     data = await file.read()
     validate_receipt_upload(file.content_type, len(data))
-    if activated(trip):
-        receipt_id = await store_receipt(expense_id=expense_id, trip_id=trip_id, user_id=user["id"],
-            filename=file.filename, content_type=file.content_type, data=data)
-        return await switch(trip_id, expense_id, receipt_id, user)
-    # Replace semantics: drop any previous GridFS receipt for this expense first.
-    await delete_receipts_for_expense(expense_id)
+    versioned = activated(trip)
+    if not versioned:
+        await delete_receipts_for_expense(expense_id)
     receipt_id = await store_receipt(
         expense_id=expense_id, trip_id=trip_id, user_id=user["id"],
         filename=file.filename, content_type=file.content_type, data=data,
     )
-    # Point the expense at the new receipt and drop any legacy inline blob.
-    await db.expenses.update_one(
-        {"id": expense_id, "trip_id": trip_id},
-        {"$set": {"receipt_id": receipt_id}, "$unset": {"receipt_base64": "", "receipt_hidden_at": ""}},
-    )
+    try:
+        if versioned:
+            result = await switch(trip_id, expense_id, receipt_id, user)
+        else:
+            updated = await db.expenses.update_one(
+                {"id": expense_id, "trip_id": trip_id},
+                {"$set": {"receipt_id": receipt_id}, "$unset": {"receipt_base64": "", "receipt_hidden_at": ""}},
+            )
+            if not updated.matched_count:
+                raise HTTPException(404, "Expense not found")
+            result = {"receipt_id": receipt_id}
+        # A file upload can finish after the group deletion has passed the GridFS scan.
+        visible_trip = await db.trips.find_one(
+            {"id": trip_id, "admin_deletion_id": {"$exists": False}}, {"_id": 1},
+        )
+        if not visible_trip:
+            raise HTTPException(404, "Group not found")
+    except HTTPException:
+        await delete_receipt(receipt_id)
+        raise
+    if versioned:
+        return result
     await record_admin_action(
         user, "receipt.uploaded", trip=trip, resource_type="expense_receipt",
         resource_id=expense_id, changed_fields=("receipt_id",),
     )
-    return {"receipt_id": receipt_id}
+    return result
 
 
 @router.get("/trips/{trip_id}/expenses/{expense_id}/receipt")
@@ -111,7 +124,7 @@ async def get_receipt(trip_id: str, expense_id: str, token: Optional[str] = None
     await _trip_or_404(trip_id, user)
     await require_community_access(db, user, "receipts")
     expense = await _expense_or_404(trip_id, expense_id)
-    if expense.get("receipt_hidden_at") and not is_super_admin(user):
+    if expense.get("receipt_hidden_at"):
         raise HTTPException(404, "Receipt unavailable after moderation")
     if version_id:
         version = await db.receipt_versions.find_one({"id": version_id, "expense_id": expense_id, "trip_id": trip_id}, {"_id": 0})
@@ -123,7 +136,7 @@ async def get_receipt(trip_id: str, expense_id: str, token: Optional[str] = None
         "trip_id": trip_id, "expense_id": expense_id,
         "revision": expense.get("receipt_id") or "legacy",
     })
-    if hidden and not is_super_admin(user):
+    if hidden:
         raise HTTPException(404, "Receipt unavailable after moderation")
 
     receipt_id = expense.get("receipt_id")

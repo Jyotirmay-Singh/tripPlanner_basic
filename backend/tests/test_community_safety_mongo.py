@@ -341,13 +341,13 @@ def test_reporting_idempotency_moderation_retry_and_receipt_revision(monkeypatch
             assert await db.community_reports.count_documents({}) == 1
             assert (await http.post("/api/trips/group/safety/reports", headers=bearer("alice"), json={**payload, "reason": "spam"})).status_code == 409
             case_id = one.json()["id"]
-            original_delete = chat.delete_chat_message
-            monkeypatch.setattr(chat, "delete_chat_message", AsyncMock(side_effect=RuntimeError("synthetic transient failure")))
+            original_delete = chat._tombstone_chat_message
+            monkeypatch.setattr(chat, "_tombstone_chat_message", AsyncMock(side_effect=RuntimeError("synthetic transient failure")))
             resolution = {"action": "remove_content", "note": "Confirmed synthetic report"}
             with pytest.raises(RuntimeError):
                 await http.post(f"/api/admin/safety/reports/{case_id}/resolve", headers=bearer("operator"), json=resolution)
             assert (await db.community_reports.find_one({"id": case_id}))["status"] == "action_pending"
-            monkeypatch.setattr(chat, "delete_chat_message", original_delete)
+            monkeypatch.setattr(chat, "_tombstone_chat_message", original_delete)
             result = await http.post(f"/api/admin/safety/reports/{case_id}/resolve", headers=bearer("operator"), json=resolution)
             assert result.status_code == 200, result.text
             assert not (await db.chat_messages.find_one({"id": payload["target_id"]})).get("text")

@@ -22,7 +22,7 @@ from services.exchange_rates import (
 from utils.common import gen_id, now_utc
 from utils.deps import get_current_user, _trip_or_404, _payment_or_403, is_trip_admin
 from utils.members import padded_family_member_ids
-from utils.permissions import can_record_payment, is_super_admin
+from utils.permissions import can_record_payment, can_view
 from utils.upi_attempt_permissions import (
     can_initiate_upi_attempt,
     can_inspect_upi_recipient_details,
@@ -404,7 +404,7 @@ async def _create_retryable_payment(trip_id: str, body: PaymentCreate, user: dic
         if trip is None:
             raise HTTPException(404, "Group not found")
         reject_legacy_write(trip)
-        if not is_super_admin(user) and user["id"] not in trip.get("user_ids", []):
+        if not can_view(trip, user):
             raise HTTPException(403, "Not a member of this group")
         if not can_record_payment(trip, body.to_member_id, user):
             raise HTTPException(403, "You don’t have permission to record this payment.")

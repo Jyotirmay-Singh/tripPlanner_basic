@@ -410,9 +410,7 @@ export default function TripDetail() {
   const settlementSummaries = useMemo(() => new Map(expenseSettlement.data?.expenses?.map(row => [row.expense_id, row])),
     [expenseSettlement.data]);
 
-  const isApplicationAdmin = user?.is_super_admin === true;
-  const optimisticSender = resolveOptimisticSender(trip?.members, user?.id)
-    ?? (isApplicationAdmin ? { name: 'Splitora' } : null);
+  const optimisticSender = resolveOptimisticSender(trip?.members, user?.id);
   const chat = useTripChat({
     tripId: id || '',
     userId: user?.id,
@@ -508,10 +506,9 @@ export default function TripDetail() {
   const expenseDataComplete = read?.data?.expensesComplete === true;
   const totalSpent = expenses.reduce((s, e) => s + e.amount, 0);
   // Role gating routes through the shared src/permissions.ts matrix (mirror of the backend).
-  const meCanEditSettings = canEditTripSettings(trip, user?.id, isApplicationAdmin);
-  const meCanManageMembers = canManageMembers(trip, user?.id, isApplicationAdmin);
-  const meCanDeleteTrip = canDeleteTrip(trip, user?.id, isApplicationAdmin);
-  const applicationAdminIsMember = !!user?.id && (trip.user_ids ?? []).includes(user.id);
+  const meCanEditSettings = canEditTripSettings(trip, user?.id);
+  const meCanManageMembers = canManageMembers(trip, user?.id);
+  const meCanDeleteTrip = canDeleteTrip(trip, user?.id);
   const memberRole = (m: Member): 'owner' | 'admin' | null => {
     if (!m.user_id) return null;
     const r = roleOf(trip, m.user_id);
@@ -541,23 +538,6 @@ export default function TripDetail() {
       {pendingReadError ? <T variant="caption" color={colors.warning} testID="trip-pending-read-error">
         Pending transactions could not be read on this device.
       </T> : null}
-      {isApplicationAdmin ? (
-        <Card variant="muted" testID="trip-privileged-mode">
-          <View style={styles.privilegedRow}>
-            <View style={[styles.privilegedIcon, { backgroundColor: colors.surface }]}>
-              <Icon name="shield-check" size={20} color={colors.primary} />
-            </View>
-            <View style={styles.privilegedCopy}>
-              <T variant="h4">Group support access</T>
-              <T variant="caption" muted>
-                {applicationAdminIsMember
-                  ? 'Application-wide controls are active. Changes made with them are recorded in the activity log.'
-                  : 'You are maintaining this group without joining its roster. Its expenses and balances do not affect your account.'}
-              </T>
-            </View>
-          </View>
-        </Card>
-      ) : null}
 
       <View style={styles.actionsRow}>
         <View style={styles.actionButton}>
@@ -582,7 +562,7 @@ export default function TripDetail() {
     <InviteLinkSheet
       trip={trip}
       userId={user?.id}
-      isApplicationAdmin={isApplicationAdmin}
+      isApplicationAdmin={false}
       canReset={meCanManageMembers}
       refreshRuntimeConfig={refreshRuntimeConfig}
       onCodeChange={updateInviteCode}
@@ -716,7 +696,7 @@ export default function TripDetail() {
                   originally {formatMoney(Number(e.original_amount), { currency: e.original_currency, currencyDisplay: 'code' })}
                 </T>
               ) : null}
-              {!offlineView && canModifyExpense(e, user?.id, trip, isApplicationAdmin) && (
+              {!offlineView && canModifyExpense(e, user?.id, trip) && (
                 <IconButton name="trash" onPress={() => deleteExpense(e)} stopPropagation accessibilityLabel="Delete transaction" testID={`expense-del-${e.id}`} size={18} color={colors.danger} />
               )}
             </View>
@@ -796,7 +776,6 @@ export default function TripDetail() {
           tripId={id as string}
           currentUserId={user?.id}
           isOwner={trip.owner_id === user?.id}
-          canModerateMessages={isApplicationAdmin}
           canSend={!!optimisticSender}
           focusMessageId={notificationMessageId}
         />
@@ -1290,7 +1269,7 @@ export default function TripDetail() {
       {settlementExpenseId && user?.id && expenses.find(e => e.id === settlementExpenseId) && (
         <ExpenseSettlementSheet key={`${user.id}:${id}:${settlementExpenseId}`} expense={expenses.find(e => e.id === settlementExpenseId)!}
           trip={trip} accountId={user.id} sessionMode={sessionMode ?? 'online'}
-          isAdmin={isApplicationAdmin || trip.owner_id === user.id || trip.admin_ids.includes(user.id)}
+          isAdmin={trip.owner_id === user.id || trip.admin_ids.includes(user.id)}
           progress={expenseSettlement} expenseNames={Object.fromEntries(expenses.map(e => [e.id, e.description || e.category]))}
           onClose={() => setSettlementExpenseId(null)} onChanged={() => { void load(); }} />
       )}
@@ -1301,15 +1280,6 @@ export default function TripDetail() {
 }
 
 const styles = StyleSheet.create({
-  privilegedRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md },
-  privilegedIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: RADIUS.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  privilegedCopy: { flex: 1, minWidth: 0, gap: SPACING.xs },
   heroContent: { gap: SPACING.sm },
   heroMetaRow: {
     flexDirection: 'row',

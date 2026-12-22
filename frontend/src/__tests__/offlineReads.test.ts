@@ -197,6 +197,18 @@ it('keeps a complete saved group available during a temporary server failure', a
   expect(result.data?.trip).toMatchObject({ id: 'trip-1' });
 });
 
+it('purges older cached data for a group the account did not belong to', async () => {
+  online();
+  await loadTripReadBundle('user-1', 'trip-1');
+  const savedKey = key('user-1', 'trip-1');
+  const saved = snapshots.get(savedKey)!;
+  const payload = saved.payload as { trip: Record<string, unknown> };
+  snapshots.set(savedKey, { ...saved, payload: { ...payload, trip: { ...payload.trip, user_ids: ['different-user'] } } });
+  const result = await loadTripReadBundle('user-1', 'trip-1', true);
+  expect(result).toMatchObject({ data: null, source: 'unavailable' });
+  expect(store.removeTripReadData).toHaveBeenCalledWith('user-1', 'trip-1');
+});
+
 it('does not reopen a cached trip after a confirmed access denial', async () => {
   online();
   await loadTripReadBundle('user-1', 'trip-1');
