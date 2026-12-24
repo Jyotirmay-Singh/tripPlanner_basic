@@ -26,6 +26,7 @@ import { type SpendSummary } from '../../../src/spend';
 import ReceiptViewer from '../../../src/ReceiptViewer';
 import ReportContentSheet from '../../../src/ReportContentSheet';
 import ConfirmModal from '../../../src/ConfirmModal';
+import { KeyboardAwareScrollView } from '../../../src/KeyboardController';
 import { canModifyExpense, roleOf, canEditTripSettings, canManageMembers, canDeleteTrip } from '../../../src/permissions';
 import { compositionLabel } from '../../../src/composition';
 import { memberDisplayNames, familyMemberDisplayNames } from '../../../src/displayNames';
@@ -305,6 +306,9 @@ export default function TripDetail() {
   const [paymentDetailsExpanded, setPaymentDetailsExpanded] = useState(false);
   const notificationScrollRef = useRef<ExpenseSearchScreenRef>(null);
   const tripScrollRef = useRef<ScrollView>(null);
+  const setTripScrollRef = useCallback((scroll: ScrollView | null) => {
+    tripScrollRef.current = scroll;
+  }, []);
   const tripScrollContentRef = useRef<View>(null);
   const focusedExpenseId = useRef<string | null>(null);
   const focusJoinRequest = useCallback((view: View) => {
@@ -785,6 +789,9 @@ export default function TripDetail() {
     );
   }
 
+  const android = Platform.OS === 'android';
+  const TripScrollView = android ? KeyboardAwareScrollView : ScrollView;
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['bottom', 'left', 'right']}>
       {tab === 'expenses' ? (
@@ -805,8 +812,9 @@ export default function TripDetail() {
           {expensesContent}
         </ExpenseSearchScreen>
       ) : (
-      <ScrollView
-        ref={tripScrollRef}
+      <TripScrollView
+        ref={setTripScrollRef}
+        {...(android ? { enabled: tab === 'members' && meCanManageMembers && !offlineView, bottomOffset: SPACING.lg, disableScrollOnKeyboardHide: true } : {})}
         contentContainerStyle={{ padding: SPACING.lg, alignItems: 'center' }}
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={load} tintColor={colors.primary} />}
@@ -1234,7 +1242,7 @@ export default function TripDetail() {
             </View>
           )}
         </View>
-      </ScrollView>
+      </TripScrollView>
       )}
 
       <ReceiptViewer uri={viewerUri} visible={!!viewerUri} onClose={() => setViewerUri(null)}

@@ -1,8 +1,9 @@
 import React from 'react';
 import {
-  Modal, View, TouchableOpacity, StyleSheet, Pressable, TextInput, type StyleProp, type TextStyle,
+  Modal, Platform, View, ScrollView, TouchableOpacity, StyleSheet, Pressable, TextInput, type StyleProp, type TextStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { KeyboardAvoidingView } from './KeyboardController';
 import { useTheme } from './ThemeContext';
 import { SPACING, RADIUS } from './theme';
 import T from './T';
@@ -42,6 +43,7 @@ export default function ConfirmModal({
 }: Props) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const avoidKeyboard = Platform.OS === 'android' && !!textInput;
 
   const btnStyle = (variant: ConfirmAction['variant']) => {
     if (variant === 'primary') return { backgroundColor: colors.primary };
@@ -54,6 +56,59 @@ export default function ConfirmModal({
     if (variant === 'cancel') return colors.textMuted;
     return colors.textMain;
   };
+
+  const content = (
+    <>
+      <T variant="h3">{title}</T>
+      {message ? <T muted style={{ marginTop: SPACING.sm, lineHeight: 20 }}>{message}</T> : null}
+      {textInput ? (
+        <View style={{ marginTop: SPACING.md }}>
+          <T variant="label" muted style={{ marginBottom: SPACING.xs }}>{textInput.label}</T>
+          <TextInput
+            value={textInput.value}
+            onChangeText={textInput.onChangeText}
+            editable={textInput.editable}
+            placeholder={textInput.placeholder}
+            placeholderTextColor={colors.textMuted}
+            autoCapitalize="none"
+            autoCorrect={false}
+            accessibilityLabel={textInput.label}
+            testID={textInput.testID}
+            cursorColor={colors.primary}
+            selectionColor={colors.primary + '55'}
+            style={[
+              styles.input,
+              { color: colors.textMain, backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+            ]}
+          />
+        </View>
+      ) : null}
+      <View style={{ marginTop: SPACING.lg, gap: SPACING.sm }}>
+        {actions.map((a, i) => (
+          <TouchableOpacity
+            key={i}
+            testID={a.testID}
+            onPress={a.onPress}
+            disabled={a.disabled}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !!a.disabled }}
+            style={[styles.btn, btnStyle(a.variant), a.disabled && styles.disabled]}>
+            <T color={btnTextColor(a.variant)} style={[{ fontWeight: '700' }, a.labelStyle]}>{a.label}</T>
+          </TouchableOpacity>
+        ))}
+      </View>
+    </>
+  );
+
+  const card = (
+    <Pressable
+      testID={testID}
+      onPress={() => {}}
+      style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }, avoidKeyboard && styles.shrink]}
+    >
+      {avoidKeyboard ? <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled">{content}</ScrollView> : content}
+    </Pressable>
+  );
 
   return (
     <Modal
@@ -76,49 +131,11 @@ export default function ConfirmModal({
         ]}
         onPress={onRequestClose}
       >
-        <Pressable
-          testID={testID}
-          onPress={() => {}}
-          style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <T variant="h3">{title}</T>
-          {message ? <T muted style={{ marginTop: SPACING.sm, lineHeight: 20 }}>{message}</T> : null}
-          {textInput ? (
-            <View style={{ marginTop: SPACING.md }}>
-              <T variant="label" muted style={{ marginBottom: SPACING.xs }}>{textInput.label}</T>
-              <TextInput
-                value={textInput.value}
-                onChangeText={textInput.onChangeText}
-                editable={textInput.editable}
-                placeholder={textInput.placeholder}
-                placeholderTextColor={colors.textMuted}
-                autoCapitalize="none"
-                autoCorrect={false}
-                accessibilityLabel={textInput.label}
-                testID={textInput.testID}
-                cursorColor={colors.primary}
-                selectionColor={colors.primary + '55'}
-                style={[
-                  styles.input,
-                  { color: colors.textMain, backgroundColor: colors.surfaceMuted, borderColor: colors.border },
-                ]}
-              />
-            </View>
-          ) : null}
-          <View style={{ marginTop: SPACING.lg, gap: SPACING.sm }}>
-            {actions.map((a, i) => (
-              <TouchableOpacity
-                key={i}
-                testID={a.testID}
-                onPress={a.onPress}
-                disabled={a.disabled}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: !!a.disabled }}
-                style={[styles.btn, btnStyle(a.variant), a.disabled && styles.disabled]}>
-                <T color={btnTextColor(a.variant)} style={[{ fontWeight: '700' }, a.labelStyle]}>{a.label}</T>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </Pressable>
+        {avoidKeyboard ? (
+          <KeyboardAvoidingView behavior="padding" automaticOffset pointerEvents="box-none" style={styles.positioner}>
+            {card}
+          </KeyboardAvoidingView>
+        ) : card}
       </Pressable>
     </Modal>
   );
@@ -131,6 +148,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   card: { borderRadius: RADIUS.lg, borderWidth: 1, padding: SPACING.lg },
+  positioner: { flex: 1, justifyContent: 'center' },
+  shrink: { flexShrink: 1 },
+  scroll: { flexGrow: 0, flexShrink: 1 },
   btn: { paddingVertical: 14, borderRadius: RADIUS.pill, alignItems: 'center' },
   disabled: { opacity: 0.45 },
   input: {

@@ -1,5 +1,5 @@
 import React, { forwardRef } from 'react';
-import { ScrollView, View } from 'react-native';
+import { ScrollView, View, type ViewProps } from 'react-native';
 import type {
   KeyboardAwareScrollViewProps,
   KeyboardAwareScrollViewRef,
@@ -60,6 +60,10 @@ export const KeyboardStickyView = forwardRef<
 ) {
   return <View ref={ref} {...props} />;
 });
+
+export function KeyboardViewport(props: React.PropsWithChildren<ViewProps>) {
+  return <View {...props} />;
+}
 
 /** Browsers manage their own visual viewport; native keyboard geometry is not applicable. */
 export function useAppKeyboardState() {

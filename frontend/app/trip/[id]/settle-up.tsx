@@ -659,7 +659,7 @@ export default function SettleUp() {
     </View>
   ) : null;
 
-  if (trip && user && guarded) return <Screen edges={['left', 'right', 'bottom']} onRefresh={() => void load()}>
+  if (trip && user && guarded) return <Screen keyboardAware edges={['left', 'right', 'bottom']} onRefresh={() => void load()}>
     {read ? <OfflineReadStatus result={read} onRetry={load} /> : null}
     <ReviewedSettlementHub trip={{ ...trip, owner_id: trip.owner_id ?? '', admin_ids: trip.admin_ids ?? [] }} accountId={user.id} sessionMode={sessionMode} isAdmin={trip.owner_id === user.id || !!trip.admin_ids?.includes(user.id)}
       expenseNames={Object.fromEntries((read?.data?.expenses ?? []).map(value => { const expense = value as { id: string; description?: string; category?: string };

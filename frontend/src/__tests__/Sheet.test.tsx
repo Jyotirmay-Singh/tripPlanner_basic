@@ -1,7 +1,7 @@
 /* eslint-disable import/first, @typescript-eslint/no-require-imports */
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { AccessibilityInfo, Animated, Modal, Platform, StyleSheet } from 'react-native';
+import { AccessibilityInfo, Animated, Modal, Platform, ScrollView, StyleSheet } from 'react-native';
 jest.mock('../ThemeContext', () => ({ useTheme: () => ({ colors: new Proxy({}, { get: () => '#123456' }) }) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 24, bottom: 18, left: 0, right: 0 }) }));
 jest.mock('../ui/Icon', () => ({ __esModule: true, default: () => null }));
@@ -47,6 +47,25 @@ it('retains payment defaults, independent hardware Back, safe-area spacing and n
   expect(Animated.spring).toHaveBeenCalled(); expect(start).toHaveBeenCalled();
   const surface = r.root.findAll((n: any) => n.props.testID === 'shared-sheet').at(-1);
   expect(StyleSheet.flatten(surface.props.style).paddingBottom).toBeGreaterThan(18);
+});
+
+it('gives the Android form sheet room to shrink above the keyboard and keeps the scrim tappable', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const close = jest.fn();
+  const r = await mount(
+    <Sheet visible testID="keyboard-sheet" scrimTestID="keyboard-scrim" onClose={close}>
+      <ScrollView testID="sheet-form" />
+    </Sheet>,
+  );
+
+  const positioner = r.root.findAllByProps({ behavior: 'padding' }).at(-1);
+  expect(positioner?.props.automaticOffset).toBe(true);
+  expect(positioner.props.pointerEvents).toBe('box-none');
+  const surface = positioner.findAllByProps({ testID: 'keyboard-sheet' }).at(-1);
+  expect(StyleSheet.flatten(surface.props.style)).toMatchObject({ flexShrink: 1 });
+  expect(surface.findByType(ScrollView).props.testID).toBe('sheet-form');
+  act(() => interactive(r, 'keyboard-scrim').props.onPress());
+  expect(close).toHaveBeenCalledTimes(1);
 });
 
 it('uses immediate restrained motion, responds to preference changes and cleans listeners/animations', async () => {

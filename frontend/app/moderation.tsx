@@ -130,7 +130,7 @@ function ModerationQueue() {
   }, [request, user?.id, user?.is_super_admin, reviewRequired]);
   useFocusEffect(useCallback(() => { void refresh(); return () => { generation.current += 1; }; }, [refresh]));
   if (!user?.is_super_admin) return <Screen><T>You don’t have access to this page.</T></Screen>;
-  return <Screen edges={['left', 'right', 'bottom']} testID="moderation-screen">
+  return <Screen keyboardAware edges={['left', 'right', 'bottom']} testID="moderation-screen">
     <T variant="h1">Moderation</T>
     <Button label="Refresh queue" onPress={() => { void refresh(); }} loading={loading} />
     {error ? <T accessibilityLiveRegion="polite">{error}</T> : null}

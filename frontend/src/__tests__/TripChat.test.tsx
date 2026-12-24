@@ -113,12 +113,10 @@ it('renders every sender label, family context, edited state, and composer limit
   expect(text).toContain('edited');
   expect(renderer.root.findByProps({ testID: 'chat-composer' }).props.maxLength).toBe(2000);
   expect(renderer.root.findByProps({ testID: 'chat-owner-options' })).toBeTruthy();
-  expect(renderer.root.findByProps({ testID: 'trip-chat-keyboard-view' })).toBeTruthy();
   const keyboardView = renderer.root.findByProps({ testID: 'trip-chat-keyboard-view' });
-  expect(keyboardView.props.behavior).toBe('padding');
-  expect(keyboardView.props.automaticOffset).toBe(true);
   expect(keyboardView.findByProps({ testID: 'trip-chat-list' })).toBeTruthy();
   expect(keyboardView.findByProps({ testID: 'chat-composer' })).toBeTruthy();
+  expect(keyboardView.findByProps({ testID: 'chat-send' })).toBeTruthy();
   expect(renderer.root.findByProps({ testID: 'chat-composer' }).props)
     .toEqual(expect.objectContaining({ multiline: true, submitBehavior: 'newline' }));
   act(() => renderer.unmount());

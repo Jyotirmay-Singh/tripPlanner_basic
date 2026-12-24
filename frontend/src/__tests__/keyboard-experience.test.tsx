@@ -1,8 +1,9 @@
 /* eslint-disable import/first, @typescript-eslint/no-require-imports */
 import React from 'react';
-import { AccessibilityInfo, ScrollView, Text, TextInput, View } from 'react-native';
+import { AccessibilityInfo, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import TestRenderer, { act, type ReactTestInstance } from 'react-test-renderer';
-import { KeyboardController } from 'react-native-keyboard-controller';
+import { KeyboardController, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 jest.mock('../ThemeContext', () => ({
   useTheme: () => ({
@@ -23,11 +24,14 @@ jest.mock('../ui/Icon', () => {
   return { __esModule: true, default: (props: any) => R.createElement('Icon', props) };
 });
 
-import { AppKeyboardProvider } from '../KeyboardController';
+import ConfirmModal from '../ConfirmModal';
+import { AppKeyboardProvider, KeyboardViewport } from '../KeyboardController';
 import * as WebKeyboard from '../KeyboardController.web';
 import Input, { focusAndAnnounceInputError } from '../ui/Input';
+import Screen from '../ui/Screen';
 
 beforeEach(() => jest.clearAllMocks());
+afterEach(() => jest.restoreAllMocks());
 
 it('configures the native provider for translucent edge-to-edge system bars', () => {
   let renderer: any;
@@ -43,6 +47,65 @@ it('configures the native provider for translucent edge-to-edge system bars', ()
     navigationBarTranslucent: true,
     preserveEdgeToEdge: true,
   }));
+});
+
+it.each([0, 310])('uses the Android keyboard inset of %s for the whole viewport', (inset) => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  (useReanimatedKeyboardAnimation as jest.Mock).mockReturnValueOnce({ height: { value: -inset } });
+  let renderer!: ReturnType<typeof TestRenderer.create>;
+  act(() => {
+    renderer = TestRenderer.create(<KeyboardViewport testID="keyboard-viewport"><View testID="composer" /></KeyboardViewport>);
+  });
+  const viewportStyles = renderer.root.findAll(node => node.props.testID === 'keyboard-viewport')
+    .map(node => StyleSheet.flatten(node.props.style));
+  expect(viewportStyles.some(style => style?.paddingBottom === inset)).toBe(true);
+  expect(renderer.root.findAll(node => node.props.behavior === 'padding')).toHaveLength(0);
+  act(() => renderer.unmount());
+});
+
+it('lets Android forms opt into keyboard scrolling while plain screens keep their scroll props', () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  let renderer!: ReturnType<typeof TestRenderer.create>;
+  const onRefresh = jest.fn();
+  act(() => {
+    renderer = TestRenderer.create(<Screen keyboardAware onRefresh={onRefresh}><Text>Form</Text></Screen>);
+  });
+  let scroll = renderer.root.findByType(ScrollView);
+  expect(scroll.props.bottomOffset).toBeGreaterThan(0);
+  expect(scroll.props.keyboardShouldPersistTaps).toBe('handled');
+  expect(scroll.props.refreshControl.props.onRefresh).toBe(onRefresh);
+  act(() => { renderer.update(<Screen><Text>Read-only</Text></Screen>); });
+  scroll = renderer.root.findByType(ScrollView);
+  expect(scroll.props.bottomOffset).toBeUndefined();
+  act(() => renderer.unmount());
+});
+
+it('keeps an Android typed confirmation scrollable with its actions and close handler', () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const close = jest.fn();
+  const change = jest.fn();
+  const actions = [{ label: 'Cancel', onPress: close, testID: 'cancel' }];
+  const renderModal = (textInput?: React.ComponentProps<typeof ConfirmModal>['textInput']) => (
+    <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 400, height: 800 }, insets: { top: 24, left: 0, right: 0, bottom: 24 } }}>
+      <ConfirmModal visible title="Confirm" actions={actions} onRequestClose={close} textInput={textInput} />
+    </SafeAreaProvider>
+  );
+  let renderer!: ReturnType<typeof TestRenderer.create>;
+  act(() => {
+    renderer = TestRenderer.create(renderModal({ value: '', label: 'Type to confirm', onChangeText: change }));
+  });
+  const positioner = renderer.root.findAll(node => node.props.behavior === 'padding').at(-1)!;
+  expect(positioner.props.automaticOffset).toBe(true);
+  expect(positioner.props.pointerEvents).toBe('box-none');
+  const body = positioner.findByType(ScrollView);
+  act(() => body.findByType(TextInput).props.onChangeText('draft'));
+  expect(change).toHaveBeenCalledWith('draft');
+  expect(body.findAll(node => node.props.testID === 'cancel')).not.toHaveLength(0);
+  act(() => renderer.root.findByType(Modal).props.onRequestClose());
+  expect(close).toHaveBeenCalledTimes(1);
+  act(() => { renderer.update(renderModal()); });
+  expect(renderer.root.findAll(node => node.props.behavior === 'padding')).toHaveLength(0);
+  act(() => renderer.unmount());
 });
 
 it('uses host-only fallbacks on web and does not leak native-only scroll props', () => {
@@ -65,6 +128,7 @@ it('uses host-only fallbacks on web and does not leak native-only scroll props',
         >
           <Text>Web composer</Text>
         </WebKeyboard.KeyboardStickyView>
+        <WebKeyboard.KeyboardViewport testID="web-viewport"><Text>Chat</Text></WebKeyboard.KeyboardViewport>
       </WebKeyboard.AppKeyboardProvider>,
     );
   });
@@ -78,6 +142,7 @@ it('uses host-only fallbacks on web and does not leak native-only scroll props',
   expect(sticky).toBeTruthy();
   expect(sticky?.props.enabled).toBeUndefined();
   expect(sticky?.props.offset).toBeUndefined();
+  expect(renderer.root.findAllByType(View).some((node: ReactTestInstance) => node.props.testID === 'web-viewport')).toBe(true);
   expect(WebKeyboard.useAppKeyboardState()).toEqual({ height: 0, isVisible: false });
   expect(renderer.root.findAllByType('KeyboardProvider' as any)).toHaveLength(0);
 });

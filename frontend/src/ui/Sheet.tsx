@@ -3,6 +3,7 @@ import {
   AccessibilityInfo, Modal, Animated, Pressable, View, StyleSheet, Platform, useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { KeyboardAvoidingView } from '../KeyboardController';
 import { useTheme } from '../ThemeContext';
 import { SPACING, RADIUS, SHADOW, MOTION, CONTENT_MAX_WIDTH } from '../theme';
 import T from '../T';
@@ -35,6 +36,7 @@ export default function Sheet({
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { height, width } = useWindowDimensions();
+  const avoidKeyboard = Platform.OS === 'android';
   const translateY = useRef(new Animated.Value(height)).current;
   const fade = useRef(new Animated.Value(0)).current;
   const [reduceMotion, setReduceMotion] = useState(true);
@@ -84,6 +86,47 @@ export default function Sheet({
     }
   }, [visible, height, translateY, fade, restrainedMotion, reduceMotion]);
 
+  const surface = (
+    <Animated.View
+      testID={testID}
+      accessibilityViewIsModal
+      role={trapFocus ? 'dialog' : undefined}
+      aria-modal={trapFocus || undefined}
+      accessibilityLabel={trapFocus ? title : undefined}
+      style={[
+        styles.sheet,
+        SHADOW.sheet,
+        {
+          backgroundColor: colors.surface,
+          paddingBottom: insets.bottom + SPACING.lg,
+          maxHeight: Math.min(height * 0.92, height - insets.top),
+          flexShrink: avoidKeyboard ? 1 : undefined,
+          transform: [{ translateY }],
+          width: Math.min(width, CONTENT_MAX_WIDTH),
+          alignSelf: 'center',
+        },
+      ]}
+    >
+      <View style={[styles.handle, { backgroundColor: colors.border }]} />
+      {title ? (
+        <View style={styles.titleRow}>
+          <T variant="h3" style={{ flex: 1, fontSize: trapFocus ? 20 : undefined }}>{title}</T>
+          <IconButton
+            name="close"
+            onPress={onClose}
+            accessibilityLabel={closeLabel}
+            variant="surface"
+            size={18}
+            touchSize={touchSize}
+            reducedMotion={restrainedMotion && reduceMotion}
+            testID={closeTestID}
+          />
+        </View>
+      ) : null}
+      {children}
+    </Animated.View>
+  );
+
   return (
     <Modal
       visible={visible}
@@ -93,7 +136,7 @@ export default function Sheet({
       statusBarTranslucent
       navigationBarTranslucent
     >
-      <Animated.View style={[styles.scrim, { backgroundColor: colors.scrim, opacity: fade }]}>
+      <Animated.View style={[styles.bottomAligned, { backgroundColor: colors.scrim, opacity: fade }]}>
         <Pressable
           testID={scrimTestID}
           style={StyleSheet.absoluteFill}
@@ -101,50 +144,23 @@ export default function Sheet({
           accessibilityLabel={closeLabel}
           accessibilityRole="button"
         />
-        <Animated.View
-          testID={testID}
-          accessibilityViewIsModal
-          role={trapFocus ? 'dialog' : undefined}
-          aria-modal={trapFocus || undefined}
-          accessibilityLabel={trapFocus ? title : undefined}
-          style={[
-            styles.sheet,
-            SHADOW.sheet,
-            {
-              backgroundColor: colors.surface,
-              paddingBottom: insets.bottom + SPACING.lg,
-              maxHeight: Math.min(height * 0.92, height - insets.top),
-              transform: [{ translateY }],
-              width: Math.min(width, CONTENT_MAX_WIDTH),
-              alignSelf: 'center',
-            },
-          ]}
-        >
-          <View style={[styles.handle, { backgroundColor: colors.border }]} />
-          {title ? (
-            <View style={styles.titleRow}>
-              <T variant="h3" style={{ flex: 1, fontSize: trapFocus ? 20 : undefined }}>{title}</T>
-              <IconButton
-                name="close"
-                onPress={onClose}
-                accessibilityLabel={closeLabel}
-                variant="surface"
-                size={18}
-                touchSize={touchSize}
-                reducedMotion={restrainedMotion && reduceMotion}
-                testID={closeTestID}
-              />
-            </View>
-          ) : null}
-          {children}
-        </Animated.View>
+        {avoidKeyboard ? (
+          <KeyboardAvoidingView
+            behavior="padding"
+            automaticOffset
+            pointerEvents="box-none"
+            style={[styles.bottomAligned, { paddingTop: insets.top }]}
+          >
+            {surface}
+          </KeyboardAvoidingView>
+        ) : surface}
       </Animated.View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  scrim: { flex: 1, justifyContent: 'flex-end' },
+  bottomAligned: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
     borderTopLeftRadius: RADIUS.xl,
     borderTopRightRadius: RADIUS.xl,

@@ -158,7 +158,7 @@ export default function FinancialReview() {
   const openGroup = (transfer: Transfer) => {
     setJourney({ mode: 'group', transfer });
   };
-  return <Screen edges={['left', 'right', 'bottom']} onRefresh={() => void load()} refreshing={busy} testID="financial-review-screen">
+  return <Screen keyboardAware edges={['left', 'right', 'bottom']} onRefresh={() => void load()} refreshing={busy} testID="financial-review-screen">
     <T variant="h2">Financial review</T>
     {(retry || recovery.pending) && <Button label="Check or retry previous submission" disabled={busy || sessionMode !== 'online'}
       onPress={() => void run(async (token, valid) => {

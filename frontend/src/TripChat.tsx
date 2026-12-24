@@ -35,7 +35,7 @@ import {
 } from './theme';
 import type { TripChatController } from './useTripChat';
 import { ActionSheet, Button, Icon, IconButton, useToast, type SheetAction } from './ui';
-import { KeyboardAvoidingView, useAppKeyboardState } from './KeyboardController';
+import { KeyboardViewport, useAppKeyboardState } from './KeyboardController';
 import ReportContentSheet from './ReportContentSheet';
 import type { ReportTarget } from './communitySafety';
 
@@ -435,9 +435,7 @@ export default function TripChat({
   );
 
   return (
-    <KeyboardAvoidingView
-      behavior="padding"
-      automaticOffset
+    <KeyboardViewport
       style={styles.root}
       testID="trip-chat-keyboard-view"
     >
@@ -634,7 +632,7 @@ export default function TripChat({
           },
         ]}
       />
-    </KeyboardAvoidingView>
+    </KeyboardViewport>
   );
 }
 

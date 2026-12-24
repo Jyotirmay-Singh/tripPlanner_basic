@@ -1,12 +1,14 @@
 import React from 'react';
-import { ScrollView, View, RefreshControl, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, ScrollView, View, RefreshControl, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
+import { KeyboardAwareScrollView } from '../KeyboardController';
 import { useTheme } from '../ThemeContext';
 import { SPACING, CONTENT_MAX_WIDTH } from '../theme';
 
 export type ScreenProps = {
   children: React.ReactNode;
   scroll?: boolean;
+  keyboardAware?: boolean;
   refreshing?: boolean;
   onRefresh?: () => void;
   edges?: Edge[];
@@ -21,10 +23,12 @@ export type ScreenProps = {
  * centered max-width column.
  */
 export default function Screen({
-  children, scroll = true, refreshing, onRefresh, edges = ['top', 'left', 'right'], contentStyle,
+  children, scroll = true, keyboardAware = false, refreshing, onRefresh, edges = ['top', 'left', 'right'], contentStyle,
   gap = SPACING.md, testID, fab,
 }: ScreenProps) {
   const { colors } = useTheme();
+  const avoidKeyboard = keyboardAware && Platform.OS === 'android';
+  const ScrollContainer = avoidKeyboard ? KeyboardAwareScrollView : ScrollView;
 
   const inner = (
     <View style={[styles.column, { gap }, contentStyle]}>{children}</View>
@@ -33,7 +37,8 @@ export default function Screen({
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={edges} testID={testID}>
       {scroll ? (
-        <ScrollView
+        <ScrollContainer
+          {...(avoidKeyboard ? { bottomOffset: SPACING.lg, disableScrollOnKeyboardHide: true } : {})}
           contentContainerStyle={{
             padding: SPACING.lg,
             alignItems: 'center',
@@ -42,7 +47,7 @@ export default function Screen({
           refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={colors.primary} /> : undefined}
         >
           {inner}
-        </ScrollView>
+        </ScrollContainer>
       ) : (
         <View style={{
           flex: 1,

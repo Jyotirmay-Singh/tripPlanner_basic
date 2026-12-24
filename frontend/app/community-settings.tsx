@@ -85,7 +85,7 @@ function CommunitySettingsForm() {
   if (!user) return <Screen><T>Sign in to manage your safety settings.</T>
     <Button label="Sign in" onPress={() => router.replace('/(auth)/login')} /><LegalLinks /></Screen>;
 
-  return <Screen edges={['left', 'right', 'bottom']} testID="community-settings">
+  return <Screen keyboardAware edges={['left', 'right', 'bottom']} testID="community-settings">
     <T variant="h1">Community safety</T>
     {loading ? <T accessibilityRole="progressbar">Loading settings…</T> : null}
     {error ? <Card><T color="#B42318">{error}</T><Button label="Retry" onPress={() => { void refresh(); }} /></Card> : null}

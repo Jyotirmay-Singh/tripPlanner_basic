@@ -120,7 +120,7 @@ function DeletionReview() {
   };
 
   return (
-    <Screen edges={['bottom', 'left', 'right']} testID="delete-account-screen">
+    <Screen keyboardAware edges={['bottom', 'left', 'right']} testID="delete-account-screen">
       <View style={styles.section}>
         <T>Support verifies and handles account deletion. You can check what to resolve before sending your request.</T>
         <Button

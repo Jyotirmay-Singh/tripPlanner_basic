@@ -150,7 +150,7 @@ export default function AdminScreen() {
   const rows = view === 'trips' ? trips : view === 'activity' ? activity : moneyAudit;
 
   return (
-    <TabScreen refreshing={refreshing} onRefresh={() => load(false)} testID="admin-screen">
+    <TabScreen keyboardAware refreshing={refreshing} onRefresh={() => load(false)} testID="admin-screen">
       <TabPageHeader
         title="Admin"
         action={view === 'trips' ? (
