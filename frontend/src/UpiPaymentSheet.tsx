@@ -560,9 +560,6 @@ export default function UpiPaymentSheet({
     setNotice('Continue manually, then report whether you paid. No balance has changed.');
   };
 
-  const noRecipientMessage = details?.recipients.length === 1
-    ? `${details.recipients[0].name || toName} must link an account and add a UPI ID in Payment details.`
-    : `A linked person in ${toName} must add a UPI ID in Payment details.`;
   const actionsApproved = !!preview && approved && (!preview.quote.stale || staleAcknowledged);
 
   return (
@@ -760,14 +757,11 @@ export default function UpiPaymentSheet({
             ) : null}
           </View>
         ) : details && recipients.length === 0 ? (
-          <View style={styles.stack} testID="upi-no-recipient">
-            <Card variant="muted" style={styles.stack}>
-              <Icon name="wallet" color={colors.textMuted} />
-              <T variant="h3">No UPI ID available</T>
-              <T muted>{noRecipientMessage}</T>
-            </Card>
-            <Button label="Close" onPress={onClose} testID="upi-close" />
-          </View>
+          <T muted testID="upi-no-recipient">
+            {details.recipients.length === 1 && !details.recipients[0].family_id
+              ? `${toName} hasn't shared a UPI ID.`
+              : `No one in ${toName} has shared a UPI ID.`}
+          </T>
         ) : details ? (
           <View style={styles.stack}>
             <View style={styles.stack}>

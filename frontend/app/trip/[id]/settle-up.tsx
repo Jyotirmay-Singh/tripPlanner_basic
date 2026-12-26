@@ -797,57 +797,60 @@ export default function SettleUp() {
               </View>
             </Card>
           ))}
-          {history.map((payment) => (
-            <Card
-              key={payment.id}
-              testID={`payment-history-${payment.id}`}
-              style={[
-                styles.card,
-                payment.id === notificationPaymentId
-                  ? { borderColor: colors.primary, borderWidth: 2 }
-                  : undefined,
-              ]}
-            >
-              <View style={styles.cardTop}>
-                <Parties from={payment.from_member_id} to={payment.to_member_id} />
-                <View style={styles.amountColumn}>
-                  <T variant="caption" muted style={{ textAlign: 'right' }}>{formatMoney(payment.amount, { currency })}</T>
-                  <Badge
-                    label={payment.source === 'upi_recipient_confirmed'
-                      ? 'UPI — recipient confirmed'
-                      : 'Paid'}
-                    color={colors.success}
-                    icon="check-circle"
-                  />
-                </View>
-              </View>
-              <View style={[styles.log, { borderTopColor: colors.border }]}>
-                <View style={styles.logRow}>
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <T variant="caption" muted>{formatIST(payment.created_at)}</T>
-                    {payment.note?.trim() ? (
-                      <T variant="caption" muted numberOfLines={2}>{payment.note.trim()}</T>
-                    ) : null}
+          {history.map((payment) => {
+            const showProof = !offlineView && (canReviewUpi(payment.to_member_id) || canPayViaUpi(payment.from_member_id));
+            const canManagePayment = allow(payment.to_member_id);
+            const note = payment.note?.trim();
+            return (
+              <Card
+                key={payment.id}
+                testID={`payment-history-${payment.id}`}
+                style={[
+                  styles.card,
+                  payment.id === notificationPaymentId
+                    ? { borderColor: colors.primary, borderWidth: 2 }
+                    : undefined,
+                ]}
+              >
+                <View style={styles.cardTop}>
+                  <Parties from={payment.from_member_id} to={payment.to_member_id} />
+                  <View style={styles.amountColumn}>
+                    <T variant="caption" muted style={{ textAlign: 'right' }}>{formatMoney(payment.amount, { currency })}</T>
+                    <Badge
+                      label={payment.source === 'upi_recipient_confirmed'
+                        ? 'UPI — recipient confirmed'
+                        : 'Paid'}
+                      color={colors.success}
+                      icon="check-circle"
+                    />
                   </View>
-                  {!offlineView && (canReviewUpi(payment.to_member_id) || canPayViaUpi(payment.from_member_id)) ? (
-                    <PaymentProofButton tripId={id} kind="payment" sourceId={payment.id} />
-                  ) : null}
-                  {allow(payment.to_member_id) ? (
-                    <View style={styles.logActions}>
-                      <IconButton
-                        name="pencil" size={16} variant="plain" accessibilityLabel="Edit payment"
-                        onPress={() => openEdit(payment)} testID={`payment-edit-${payment.id}`}
-                      />
-                      <IconButton
-                        name="trash" size={16} color={colors.danger} accessibilityLabel="Delete payment"
-                        onPress={() => askDelete(payment)} testID={`payment-delete-btn-${payment.id}`}
-                      />
+                </View>
+                <View style={[styles.log, { borderTopColor: colors.border }]}>
+                  <View>
+                    <T variant="caption" muted>{formatIST(payment.created_at)}</T>
+                    {note ? <T variant="caption" muted numberOfLines={2}>{note}</T> : null}
+                  </View>
+                  {showProof || canManagePayment ? (
+                    <View style={styles.logActionRow}>
+                      {showProof ? <PaymentProofButton tripId={id} kind="payment" sourceId={payment.id} /> : null}
+                      {canManagePayment ? (
+                        <View style={styles.logActions}>
+                          <IconButton
+                            name="pencil" size={16} variant="plain" accessibilityLabel="Edit payment"
+                            onPress={() => openEdit(payment)} testID={`payment-edit-${payment.id}`}
+                          />
+                          <IconButton
+                            name="trash" size={16} color={colors.danger} accessibilityLabel="Delete payment"
+                            onPress={() => askDelete(payment)} testID={`payment-delete-btn-${payment.id}`}
+                          />
+                        </View>
+                      ) : null}
                     </View>
                   ) : null}
                 </View>
-              </View>
-            </Card>
-          ))}
+              </Card>
+            );
+          })}
         </View>
       ) : null}
 
@@ -1084,9 +1087,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between',
     alignItems: 'center', gap: SPACING.sm,
   },
-  log: { marginTop: SPACING.sm, paddingTop: SPACING.sm, borderTopWidth: StyleSheet.hairlineWidth, gap: SPACING.xs },
-  logRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: SPACING.sm },
-  logActions: { flexDirection: 'row', alignItems: 'center' },
+  log: { marginTop: SPACING.sm, paddingTop: SPACING.sm, borderTopWidth: StyleSheet.hairlineWidth, gap: SPACING.sm },
+  logActionRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', rowGap: SPACING.xs },
+  logActions: { flexDirection: 'row', alignItems: 'center', marginStart: 'auto' },
   recommendationActions: { alignItems: 'stretch', width: '100%', gap: SPACING.sm },
   attemptSection: { marginTop: SPACING.lg, gap: SPACING.sm },
   attemptHeader: {

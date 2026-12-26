@@ -194,10 +194,10 @@ async function flush() {
   });
 }
 
-async function mount() {
+async function mount(overrides: Partial<typeof props> = {}) {
   let renderer: any;
   await act(async () => {
-    renderer = TestRenderer.create(<UpiPaymentSheet {...props} />);
+    renderer = TestRenderer.create(<UpiPaymentSheet {...props} {...overrides} />);
   });
   await flush();
   return renderer;
@@ -268,16 +268,42 @@ it.each([
 });
 
 it.each([
-  [candidate('unlinked', 'Unlinked Person', { account_linked: false, upi_id: null })],
-  [candidate('no-upi', 'No UPI Person', { upi_id: null })],
-])('shows only Close when no recipient has a usable UPI ID', async (recipient) => {
-  mockGetDetails.mockResolvedValue(details([recipient]));
-  const renderer = await mount();
+  {
+    example: 'an individual without a shared UPI ID',
+    toName: 'Priya',
+    recipients: [candidate('priya', 'Priya', { upi_id: null })],
+    message: "Priya hasn't shared a UPI ID.",
+  },
+  {
+    example: 'an unlinked individual',
+    toName: 'Priya',
+    recipients: [candidate('priya', 'Priya', { account_linked: false, upi_id: null })],
+    message: "Priya hasn't shared a UPI ID.",
+  },
+  {
+    example: 'a family with one person',
+    toName: 'Rao Family',
+    recipients: [candidate('priya', 'Priya', { family_id: 'recipient', family_name: 'Rao Family', upi_id: null })],
+    message: 'No one in Rao Family has shared a UPI ID.',
+  },
+  {
+    example: 'a family with an empty roster',
+    toName: 'Rao Family',
+    recipients: [],
+    message: 'No one in Rao Family has shared a UPI ID.',
+  },
+])('shows one sentence and the header close for $example', async ({ toName, recipients, message }) => {
+  mockGetDetails.mockResolvedValue(details(recipients));
+  const renderer = await mount({ toName });
 
-  expect(nodes(renderer, 'upi-no-recipient')).toHaveLength(1);
+  expect(node(renderer, 'upi-no-recipient').props.children).toBe(message);
+  expect(renderer.root.findAllByType('T').map((item: any) => item.props.children)).toEqual([message]);
   expect(nodes(renderer, 'upi-handoff-amount')).toHaveLength(0);
-  expect(nodes(renderer, 'upi-review-payment')).toHaveLength(0);
-  expect(buttons(renderer).map((item: any) => item.props.label)).toEqual(['Close']);
+  expect(buttons(renderer)).toHaveLength(0);
+  const sheet = node(renderer, 'upi-payment-sheet');
+  expect(sheet.props.closeTestID).toBe('upi-sheet-close');
+  act(() => sheet.props.onClose());
+  expect(props.onClose).toHaveBeenCalledTimes(1);
 });
 
 it('requires both approval and an explicit stale-rate acknowledgement', async () => {

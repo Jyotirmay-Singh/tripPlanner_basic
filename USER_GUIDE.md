@@ -616,6 +616,8 @@ is off. The app, XLSX, and PDF use the same transfers. Reports label optimized s
 - The account linked to the suggested payer can tap **Pay via UPI**. Choose a linked recipient who
   has saved a UPI ID, enter a full or partial group-currency amount, and review the server's INR
   conversion. Approving this screen does not move money or change the group balance.
+  If the receiver hasn't shared a UPI ID, the sheet shows a short message such as
+  “Priya hasn't shared a UPI ID.” Use the close icon in the header to dismiss it.
 - Before copying anything or opening an app, Splitora saves a payment attempt with the reviewed
   recipient, UPI ID revision, original group amount, exact INR amount, quote, and handoff method. If
   that save fails, the UPI ID is not copied and no payment app opens. Only one unresolved attempt can
