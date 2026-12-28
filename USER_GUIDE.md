@@ -638,8 +638,8 @@ is off. The app, XLSX, and PDF use the same transfers. Reports label optimized s
   the people involved and does not verify the transfer with the bank. Unreported starts expire
   after 24 hours.
 - In **Settle Up**, the receiver or a group admin selects **Approve** once. An approval needs
-  no reference, explanation, or ledger selection. Splitora keeps the reported amount and shows
-  **Settled**, the amount applied, **Already recorded**, or **Approved · No balance change**.
+  no reference, explanation, or ledger selection. When a new ledger entry loads under **Payments**,
+  it shows **Paid**. Reports linked to an existing entry can still show **Already recorded**.
 - When the balance is zero or the original obligation cannot be safely identified, approval
   resolves the report and leaves the balance unchanged. Use **Financial review** for ledger
   corrections. Older guarded-group reports appear in **UPI payment activity**. Intent-linked
@@ -649,16 +649,21 @@ is off. The app, XLSX, and PDF use the same transfers. Reports label optimized s
   is notified of confirmation, non-receipt, or review closure. A successful confirmation uses the
   same payer, receiver, group-currency amount, and **partly paid**/**settled** wording as a manual
   payment when a ledger entry is posted. Confirmation without posting, non-receipt, and closure use generic
-  workflow wording. Tapping one of these notifications opens the matching activity in **Settle Up**.
+  workflow wording. Tapping a confirmation notification highlights the recorded payment when it is
+  available in **Payments**. Requests and review notifications highlight the matching activity.
   Other authorized recipient-family accounts and group reviewers can use the persisted in-app list.
   Administrators may inspect a recipient's current UPI details for an active recommendation, but only
   a linked payer account can start the handoff.
 
 **Payment history**
+- **View payment proof** appears on a recorded payment or a submitted payment report when you can
+  access its attached image. If you recorded or reported the payment and can upload a proof image,
+  use **Attach proof** to add one JPEG, PNG, or WebP image up to 5 MB. The receiver confirms receipt
+  through the payment review flow.
 - Payment history is chronological and separate from the live route, so recomputation never makes an
   old payment look as though it belonged to a new pair. Each entry shows payer, receiver, amount,
-  date/time (in **IST**, UTC+05:30), optional remark, and a **Paid** badge. A UPI row is labeled
-  **UPI — recipient confirmed**.
+  date/time (in **IST**, UTC+05:30), optional remark, and a **Paid** badge. A confirmed UPI transfer
+  appears once under **Payments** when its linked entry loads.
 - The receiver or an admin can **edit** (pencil) or **delete** (trash) a payment. Deleting re-opens its
   ledger effect. A note-only edit preserves any legacy decimal amount exactly; changing the amount
   normalizes it to the current whole-unit policy and records an audit entry. Editing a

@@ -41,6 +41,8 @@ Run every item on both **Android API 24** and **Android API 36** using consentin
 - [ ] No balance changes after copy, launch, app return, cancellation, or **I've paid** alone.
 - [ ] Exactly one balance change occurs after recipient confirmation, including repeated/concurrent
       confirmation taps.
+- [ ] After confirmation, Settle Up shows one **Paid** row once the ledger refreshes. The confirmation
+      notification highlights that row. Verify the same layout with and without an attached image.
 
 Record device model, OS/API level, app build identifier, installed UPI app versions, test account
 roles, timestamps, and observed result for every check. Do not record UPI IDs, transaction references,

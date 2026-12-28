@@ -8,6 +8,10 @@ const mockListPayments = jest.fn();
 const mockListAttempts = jest.fn();
 const mockUpdateAttemptRecipient = jest.fn();
 const mockGetReviewOptions = jest.fn();
+const mockGetPaymentProof = jest.fn();
+const mockPaymentProofImage = jest.fn();
+const mockPickProof = jest.fn();
+const mockUploadPaymentProof = jest.fn();
 const mockListPendingPayments = jest.fn();
 const mockMakePaymentOutboxItem = jest.fn();
 const mockCapturePayment = jest.fn();
@@ -45,11 +49,15 @@ jest.mock('../../api', () => ({
   listPaymentAttempts: (...args: unknown[]) => mockListAttempts(...args),
   updatePaymentAttemptRecipient: (...args: unknown[]) => mockUpdateAttemptRecipient(...args),
   getPaymentAttemptReviewOptions: (...args: unknown[]) => mockGetReviewOptions(...args),
+  getPaymentProof: (...args: unknown[]) => mockGetPaymentProof(...args),
+  paymentProofImage: (...args: unknown[]) => mockPaymentProofImage(...args),
+  uploadPaymentProof: (...args: unknown[]) => mockUploadPaymentProof(...args),
   recordPayment: jest.fn(),
   editPayment: jest.fn(),
   deletePayment: jest.fn(),
 }));
 
+jest.mock('expo-image-picker', () => ({ launchImageLibraryAsync: (...args: unknown[]) => mockPickProof(...args) }));
 jest.mock('../../AuthContext', () => ({ useAuth: () => ({ user: mockUser, sessionMode: mockSessionMode }) }));
 jest.mock('../../offlineStore', () => ({ offlineStore: {
   getPaymentProtocolVersion: jest.fn(async () => 1),
@@ -99,6 +107,7 @@ jest.mock('../../ui', () => {
     EmptyState: stub('EmptyState'),
     AmountText: stub('AmountText'),
     SkeletonCard: stub('SkeletonCard'),
+    Sheet: stub('Sheet'),
     useToast: () => ({ show: mockToast }),
   };
 });
@@ -192,6 +201,8 @@ beforeEach(() => {
   mockSessionMode = 'online';
   mockReviewId = undefined;
   mockAttemptId = undefined;
+  mockGetPaymentProof.mockReset().mockResolvedValue({ id: null, can_attach: false });
+  mockPaymentProofImage.mockReset().mockResolvedValue('file:///payment-proof.jpg');
   mockGetReviewOptions.mockResolvedValue({
     current_payable: '0', currency: 'INR', can_confirm: false,
     matching_payment_exists: false, candidates: [],
@@ -226,6 +237,17 @@ const attempt = (overrides: Record<string, unknown> = {}) => ({
   updated_at: '2026-09-11T10:00:00+00:00',
   expires_at: '2026-09-12T10:00:00+00:00',
   ...overrides,
+});
+
+const linkedPayment = {
+  id: 'payment-1', from_member_id: 'payer', to_member_id: 'recipient', amount: 50,
+  currency: 'INR', created_at: '2026-09-11T10:00:00+00:00',
+  source: 'upi_recipient_confirmed', payment_attempt_id: 'attempt-1',
+};
+const confirmedAttempt = attempt({
+  status: 'settled_recipient_confirmed', linked_payment_id: linkedPayment.id,
+  awaiting_confirmation_at: '2026-09-11T10:00:00+00:00', posted_amount: linkedPayment.amount,
+  reason: 'recipient_confirmed',
 });
 
 it.each([true, false])('labels the selected repayment mode when simplification is %s', async (enabled) => {
@@ -275,6 +297,9 @@ it('shows saved manual-payment history without UPI details or money actions offl
     expect(hosts(renderer, 'record-payment-0')).toHaveLength(0);
     expect(hosts(renderer, 'payment-edit-payment-1')).toHaveLength(0);
     expect(hosts(renderer, 'upi-pay-0')).toHaveLength(0);
+    expect(hosts(renderer, 'payment-proof-payment-1')).toHaveLength(0);
+    expect(hosts(renderer, 'payment-proof-attach-payment-1')).toHaveLength(0);
+    expect(mockGetPaymentProof).not.toHaveBeenCalled();
   } finally {
     loader.mockRestore();
   }
@@ -515,15 +540,15 @@ it('shows that the existing transfer was linked automatically', async () => {
   expect(renderer.root.findAllByType('T').map((item: any) => item.props.children)).toContain('Already recorded');
 });
 
-it('keeps the original capped posting visible as the amount at confirmation', async () => {
+it('keeps the capped confirmation visible when a same-amount payment has a different ID', async () => {
   const renderer = await mountAs(
     { id: 'payer-user', is_super_admin: false },
     {
       attempts: [attempt({
-        status: 'settled_recipient_confirmed',
+        ...confirmedAttempt,
         posted_amount: 25,
-        reason: 'recipient_confirmed',
       })],
+      payments: [{ ...linkedPayment, id: 'other-payment', amount: 25, source: 'manual', payment_attempt_id: undefined }],
     },
   );
 
@@ -532,23 +557,134 @@ it('keeps the original capped posting visible as the amount at confirmation', as
   expect(hosts(renderer, 'payment-attempt-capped-attempt-1')).toHaveLength(1);
 });
 
-it('labels confirmed ledger rows and opens a remark-only editor while retaining delete', async () => {
+it('shows the confirmed and manual payments with the same badge and keeps confirmed amount edits locked', async () => {
+  mockAttemptId = 'attempt-1';
   const renderer = await mountAs(
     { id: 'recipient-user', is_super_admin: false },
     {
-      payments: [{
-        id: 'payment-1', from_member_id: 'payer', to_member_id: 'recipient', amount: 50,
-        currency: 'INR', created_at: '2026-09-11T10:00:00+00:00',
-        source: 'upi_recipient_confirmed', payment_attempt_id: 'attempt-1',
-      }],
+      attempts: [confirmedAttempt],
+      payments: [linkedPayment, { ...linkedPayment, id: 'manual-payment', source: 'manual', payment_attempt_id: undefined }],
     },
   );
   const labels = renderer.root.findAllByType('T').map((item: any) => item.props.children);
-  expect(labels).toContain('UPI — recipient confirmed');
+  expect(labels.filter((label: unknown) => label === 'Paid')).toHaveLength(2);
+  expect(labels).not.toContain('UPI — recipient confirmed');
+  expect(hosts(renderer, 'upi-attempts-section')).toHaveLength(0);
+  expect(StyleSheet.flatten(hosts(renderer, 'payment-history-payment-1')[0].props.style).borderWidth).toBe(2);
+  expect(StyleSheet.flatten(hosts(renderer, 'payment-history-manual-payment')[0].props.style).borderWidth).toBeUndefined();
   expect(hosts(renderer, 'payment-edit-payment-1')).toHaveLength(1);
   expect(hosts(renderer, 'payment-delete-btn-payment-1')).toHaveLength(1);
   act(() => { interactive(renderer, 'payment-edit-payment-1').props.onPress(); });
   expect(hosts(renderer, 'payment-locked-amount')).toHaveLength(1);
   expect(hosts(renderer, 'payment-amount-input')).toHaveLength(0);
   expect(hosts(renderer, 'payment-remark-continue')).toHaveLength(1);
+});
+
+it('hands the notification highlight from the confirmed attempt to the payment when the ledger refresh finishes', async () => {
+  mockAttemptId = 'attempt-1';
+  mockUpdateAttemptRecipient.mockResolvedValue(confirmedAttempt);
+  const renderer = await mountAs({ id: 'recipient-user', is_super_admin: false }, {
+    attempts: [attempt({ status: 'awaiting_confirmation' })],
+  });
+  const previousRead = mockApi.getMockImplementation()!;
+  let finishRefresh!: (payments: typeof linkedPayment[]) => void;
+  const paymentRefresh = new Promise<typeof linkedPayment[]>(resolve => { finishRefresh = resolve; });
+  mockApi.mockImplementation((path: string) => path.endsWith('/payments') ? paymentRefresh : previousRead(path));
+
+  await act(async () => interactive(renderer, 'payment-attempt-confirm-attempt-1').props.onPress());
+  const waitingCard = hosts(renderer, 'payment-attempt-attempt-1')[0];
+  expect(StyleSheet.flatten(waitingCard.props.style).borderWidth).toBe(2);
+  expect(hosts(renderer, 'payment-attempt-confirm-attempt-1')).toHaveLength(0);
+  expect(hosts(renderer, 'payment-history-payment-1')).toHaveLength(0);
+
+  await act(async () => { finishRefresh([linkedPayment]); });
+  expect(hosts(renderer, 'upi-attempts-section')).toHaveLength(0);
+  expect(StyleSheet.flatten(hosts(renderer, 'payment-history-payment-1')[0].props.style).borderWidth).toBe(2);
+});
+
+it('keeps confirmation and older report review available when a settled attempt is removed from activity', async () => {
+  const awaiting = attempt({ id: 'awaiting', status: 'awaiting_confirmation' });
+  const older = attempt({ id: 'older', status: 'needs_review', reason: 'no_current_payable' });
+  const renderer = await mountAs({ id: 'recipient-user', is_super_admin: false }, {
+    attempts: [confirmedAttempt, awaiting, older], payments: [linkedPayment],
+  });
+
+  expect(hosts(renderer, 'payment-attempt-attempt-1')).toHaveLength(0);
+  expect(hosts(renderer, 'payment-attempt-confirm-awaiting')).toHaveLength(1);
+  expect(hosts(renderer, 'payment-attempt-not-received-awaiting')).toHaveLength(1);
+  expect(hosts(renderer, 'payment-attempt-confirm-older')).toHaveLength(1);
+});
+
+it.each([
+  { kind: 'payment', sourceId: 'payment-1', reverseLink: 'attempt-1' },
+  { kind: 'attempt', sourceId: 'attempt-1', reverseLink: undefined },
+])('loads attached proof from $kind only when the linked payment’s viewer is opened', async ({ kind, sourceId, reverseLink }) => {
+  mockGetPaymentProof.mockResolvedValue({ id: 'proof-1', can_attach: false });
+  const renderer = await mountAs({ id: 'recipient-user', is_super_admin: false }, {
+    attempts: [confirmedAttempt], payments: [{ ...linkedPayment, payment_attempt_id: reverseLink }],
+  });
+
+  expect(mockGetPaymentProof).toHaveBeenCalledTimes(1);
+  expect(mockGetPaymentProof).toHaveBeenCalledWith('trip-1', kind, sourceId, expect.anything());
+  expect(hosts(renderer, 'payment-attempt-attempt-1')).toHaveLength(0);
+  expect(hosts(renderer, `payment-proof-attach-${sourceId}`)).toHaveLength(0);
+  expect(mockPaymentProofImage).not.toHaveBeenCalled();
+  const viewer = interactive(renderer, `payment-proof-${sourceId}`);
+  expect(viewer.props.label).toBe('View payment proof');
+
+  await act(async () => viewer.props.onPress());
+  expect(hosts(renderer, 'payment-proof-sheet')).toHaveLength(1);
+  expect(mockPaymentProofImage).toHaveBeenCalledWith('trip-1', kind, sourceId, expect.anything());
+  expect(mockGetPaymentProof).toHaveBeenCalledTimes(1);
+});
+
+it('offers a separate attach action and checks proof status again after upload', async () => {
+  mockGetPaymentProof.mockResolvedValueOnce({ id: null, can_attach: true })
+    .mockResolvedValueOnce({ id: 'proof-1', can_attach: false });
+  mockPickProof.mockResolvedValue({ canceled: false, assets: [{ uri: 'file:///picked.jpg', mimeType: 'image/jpeg' }] });
+  mockUploadPaymentProof.mockResolvedValue({ id: 'proof-1', can_attach: false });
+  const renderer = await mountAs({ id: 'payer-user', is_super_admin: false }, {
+    attempts: [confirmedAttempt], payments: [linkedPayment],
+  });
+
+  expect(hosts(renderer, 'payment-proof-payment-1')).toHaveLength(0);
+  const attach = interactive(renderer, 'payment-proof-attach-payment-1');
+  expect(attach.props.label).toBe('Attach proof');
+  await act(async () => attach.props.onPress());
+  expect(mockUploadPaymentProof).toHaveBeenCalledWith('trip-1', 'payment', 'payment-1', {
+    uri: 'file:///picked.jpg', mimeType: 'image/jpeg', fileName: undefined,
+  });
+  expect(mockGetPaymentProof).toHaveBeenCalledTimes(2);
+  expect(hosts(renderer, 'payment-proof-attach-payment-1')).toHaveLength(0);
+  expect(hosts(renderer, 'payment-proof-payment-1')).toHaveLength(1);
+  expect(mockPaymentProofImage).not.toHaveBeenCalled();
+});
+
+it('ignores a previous account’s proof status and hides unavailable proof for the current account', async () => {
+  let finishOldStatus!: (status: { id: string; can_attach: boolean }) => void;
+  mockGetPaymentProof.mockImplementationOnce(() => new Promise(resolve => { finishOldStatus = resolve; }))
+    .mockRejectedValueOnce(new Error('Payment proof access unavailable'));
+  const renderer = await mountAs({ id: 'payer-user', is_super_admin: false }, {
+    attempts: [confirmedAttempt], payments: [linkedPayment],
+  });
+  const oldSignal = mockGetPaymentProof.mock.calls[0][3];
+  expect(hosts(renderer, 'payment-proof-payment-1')).toHaveLength(0);
+
+  mockUser = { id: 'recipient-user', is_super_admin: false };
+  await act(async () => renderer.update(<SettleUp />));
+  await act(async () => finishOldStatus({ id: 'previous-account-proof', can_attach: false }));
+  expect(oldSignal.aborted).toBe(true);
+  expect(mockGetPaymentProof).toHaveBeenCalledTimes(2);
+  expect(hosts(renderer, 'payment-history-payment-1')).toHaveLength(1);
+  expect(hosts(renderer, 'payment-proof-payment-1')).toHaveLength(0);
+  expect(hosts(renderer, 'payment-proof-attach-payment-1')).toHaveLength(0);
+});
+
+it('keeps a guarded approval in view when the main Payments list is absent', async () => {
+  const renderer = await mountAs({ id: 'recipient-user', is_super_admin: false }, {
+    trip: { ...trip, financial_write_guard_version: 2 },
+    attempts: [{ ...confirmedAttempt, approval_outcome: 'applied' }], payments: [linkedPayment],
+  });
+  expect(hosts(renderer, 'payment-attempt-attempt-1')).toHaveLength(1);
+  expect(hosts(renderer, 'payment-history-payment-1')).toHaveLength(0);
 });

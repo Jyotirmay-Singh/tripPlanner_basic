@@ -41,7 +41,7 @@ import {
 } from '../../../src/permissions';
 import type { RoleTrip } from '../../../src/permissions';
 import UpiPaymentSheet from '../../../src/UpiPaymentSheet';
-import PaymentProofButton from '../../../src/PaymentProofButton';
+import PaymentProofButton, { PaymentProofScope } from '../../../src/PaymentProofButton';
 import type { Transfer } from '../../../src/settlements';
 import {
   activePaymentAttemptForDirection,
@@ -272,15 +272,31 @@ export default function SettleUp() {
   const recommendations = bal?.transfers ?? [];
   const directDebts = bal?.settlement_projection?.settlement_mode === 'direct'
     || (!bal?.settlement_projection?.settlement_mode && trip?.simplify_debts === false);
-  const history = [...(payments ?? [])].sort((a, b) =>
+  const guarded = guardedTrip(trip);
+  const history = guarded ? [] : [...(payments ?? [])].sort((a, b) =>
     (a.created_at || '') < (b.created_at || '') ? 1 : -1,
   );
-  const guarded = guardedTrip(trip);
+  const paymentsById = new Map(history.map(payment => [payment.id, payment]));
+  const postedAttemptsByPaymentId = new Map<string, PaymentAttempt>();
+  for (const attempt of attempts ?? []) {
+    if (attempt.status !== 'settled_recipient_confirmed' || attempt.settlement_intent_id
+      || !attempt.linked_payment_id) continue;
+    const payment = paymentsById.get(attempt.linked_payment_id);
+    if (payment && (!payment.payment_attempt_id || payment.payment_attempt_id === attempt.id)) {
+      postedAttemptsByPaymentId.set(payment.id, attempt);
+    }
+  }
   const attemptHistory = (attempts ?? [])
     .filter(attempt => !attempt.settlement_intent_id
+      && (!attempt.linked_payment_id || postedAttemptsByPaymentId.get(attempt.linked_payment_id)?.id !== attempt.id)
       && (!guarded || ['awaiting_confirmation', 'needs_review', 'closed'].includes(attempt.status)
         || !!attempt.approval_outcome))
     .sort((a, b) => (b.initiated_at || '').localeCompare(a.initiated_at || ''));
+  const highlightedPaymentId = notificationPaymentId ?? (notificationPaymentAttemptId
+    && !attemptHistory.some(attempt => attempt.id === notificationPaymentAttemptId)
+    ? history.find(payment => postedAttemptsByPaymentId.get(payment.id)?.id === notificationPaymentAttemptId
+      || payment.payment_attempt_id === notificationPaymentAttemptId)?.id
+    : undefined);
   const wholeUnit = true;
 
   const allow = (toId: string) => !!trip && !!reviewReady
@@ -659,7 +675,14 @@ export default function SettleUp() {
     </View>
   ) : null;
 
-  if (trip && user && guarded) return <Screen keyboardAware edges={['left', 'right', 'bottom']} onRefresh={() => void load()}>
+  const withPaymentProof = (content: React.ReactNode) => (
+    <PaymentProofScope key={reviewScope} tripId={id} accountId={user?.id}
+      online={!offlineView && trip?.id === id} readSnapshot={read}>
+      {content}
+    </PaymentProofScope>
+  );
+
+  if (trip && user && guarded) return withPaymentProof(<Screen keyboardAware edges={['left', 'right', 'bottom']} onRefresh={() => void load()}>
     {read ? <OfflineReadStatus result={read} onRetry={load} /> : null}
     <ReviewedSettlementHub trip={{ ...trip, owner_id: trip.owner_id ?? '', admin_ids: trip.admin_ids ?? [] }} accountId={user.id} sessionMode={sessionMode} isAdmin={trip.owner_id === user.id || !!trip.admin_ids?.includes(user.id)}
       expenseNames={Object.fromEntries((read?.data?.expenses ?? []).map(value => { const expense = value as { id: string; description?: string; category?: string };
@@ -673,9 +696,9 @@ export default function SettleUp() {
     {pending.length > 0 && <><T>Existing offline payment drafts need explicit online financial review. They do not confirm receipt or expense coverage.</T>
       {pending.map(item => <Button key={item.clientMutationId} label="Review existing payment draft" variant="secondary"
         onPress={() => router.push(`/trip/${id}/pending-payment?mutationId=${encodeURIComponent(item.clientMutationId)}`)} />)}</>}
-  </Screen>;
+  </Screen>);
 
-  return (
+  return withPaymentProof(
     <Screen edges={['left', 'right', 'bottom']}>
       {read ? <OfflineReadStatus result={read} onRetry={load} /> : null}
       {!loading && bal ? (
@@ -798,7 +821,13 @@ export default function SettleUp() {
             </Card>
           ))}
           {history.map((payment) => {
-            const showProof = !offlineView && (canReviewUpi(payment.to_member_id) || canPayViaUpi(payment.from_member_id));
+            const postedAttempt = postedAttemptsByPaymentId.get(payment.id);
+            const proofAttemptId = payment.payment_attempt_id ? undefined : postedAttempt?.id;
+            const proofEligible = !offlineView && trip?.id === id && !!user && (
+              canReviewUpi(payment.to_member_id)
+              || postedAttempt?.initiating_payer_user_id === user.id
+              || canInitiateUpiPayment(trip, payment.from_member_id, user.id, trip.members, user.is_super_admin === true)
+            );
             const canManagePayment = allow(payment.to_member_id);
             const note = payment.note?.trim();
             return (
@@ -807,7 +836,7 @@ export default function SettleUp() {
                 testID={`payment-history-${payment.id}`}
                 style={[
                   styles.card,
-                  payment.id === notificationPaymentId
+                  payment.id === highlightedPaymentId
                     ? { borderColor: colors.primary, borderWidth: 2 }
                     : undefined,
                 ]}
@@ -816,13 +845,7 @@ export default function SettleUp() {
                   <Parties from={payment.from_member_id} to={payment.to_member_id} />
                   <View style={styles.amountColumn}>
                     <T variant="caption" muted style={{ textAlign: 'right' }}>{formatMoney(payment.amount, { currency })}</T>
-                    <Badge
-                      label={payment.source === 'upi_recipient_confirmed'
-                        ? 'UPI — recipient confirmed'
-                        : 'Paid'}
-                      color={colors.success}
-                      icon="check-circle"
-                    />
+                    <Badge label="Paid" color={colors.success} icon="check-circle" />
                   </View>
                 </View>
                 <View style={[styles.log, { borderTopColor: colors.border }]}>
@@ -830,9 +853,10 @@ export default function SettleUp() {
                     <T variant="caption" muted>{formatIST(payment.created_at)}</T>
                     {note ? <T variant="caption" muted numberOfLines={2}>{note}</T> : null}
                   </View>
-                  {showProof || canManagePayment ? (
+                  {proofEligible || canManagePayment ? (
                     <View style={styles.logActionRow}>
-                      {showProof ? <PaymentProofButton tripId={id} kind="payment" sourceId={payment.id} /> : null}
+                      {proofEligible ? <PaymentProofButton tripId={id} kind={proofAttemptId ? 'attempt' : 'payment'}
+                        sourceId={proofAttemptId ?? payment.id} /> : null}
                       {canManagePayment ? (
                         <View style={styles.logActions}>
                           <IconButton

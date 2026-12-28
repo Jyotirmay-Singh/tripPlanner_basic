@@ -10,9 +10,12 @@
 - Application admins can delete settled and unsettled groups after entering a reason and typing
   the exact group name. Open safety reports block removal. Deletion uses a MongoDB replica set
   and can resume interrupted cleanup of group records and private images.
-- Recorded payments and reported transfers can carry one private proof image through Settle Up.
-  The payment participants and authorized group reviewers can open the proof. Admin Groups shows
-  the proof count.
+- Settle Up shows a posted UPI transfer once in Payments after its linked entry loads. Pending
+  confirmations and reviews remain in UPI payment activity. A recorded payment or reported transfer
+  can carry one private proof image. Settle Up shows **View payment proof** when an authorized user
+  can access the image and **Attach proof** for eligible uploads. Admin Groups shows the proof count.
+  [Settle Up](../frontend/app/trip/%5Bid%5D/settle-up.tsx)
+  [Payment proof API](../backend/routes/payment_proofs.py)
 
 - Owners can delete a group with no payable whole-unit transfers once pending financial work is
   resolved. Blocked group deletion and reviewed archiving explain which work must be resolved.
