@@ -59,16 +59,16 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-const baseController = (): TripChatController => ({
+const baseController = (firstSequence = 1): TripChatController => ({
   messages: [
     {
-      id: 'm1', client_message_id: 'c1', trip_id: 't1', sequence: 1,
+      id: 'm1', client_message_id: 'c1', trip_id: 't1', sequence: firstSequence,
       sender_user_id: 'u2', sender_person_id: 'p2', sender_name: 'Priya',
       sender_family_name: 'Sharma Family', text: 'Landing at eight',
       created_at: '2026-08-22T10:00:00Z', edited_at: null, deleted_at: null,
     },
     {
-      id: 'm2', client_message_id: 'c2', trip_id: 't1', sequence: 2,
+      id: 'm2', client_message_id: 'c2', trip_id: 't1', sequence: firstSequence + 1,
       sender_user_id: 'u1', sender_person_id: 'p1', sender_name: 'Ravi',
       sender_family_name: null, text: 'I will be there',
       created_at: '2026-08-22T10:01:00Z', edited_at: '2026-08-22T10:02:00Z', deleted_at: null,
@@ -238,10 +238,14 @@ it.each(['ios', 'android'] as const)('keeps following the latest messages as the
   await act(async () => { renderer = TestRenderer.create(renderChat()); });
   let list = renderer.root.findByProps({ testID: 'trip-chat-list' });
 
-  act(() => list.props.onScroll(scrollEvent(600, 1400)));
   act(() => {
-    // Native keyboard animation changes the viewport before the JS keyboard state settles.
-    list.props.onScroll(scrollEvent(280, 1400));
+    list.props.onScroll(scrollEvent(600, 1400));
+    jest.runOnlyPendingTimers();
+  });
+  scrollToEnd.mockClear();
+  act(() => {
+    // Native layout can change the offset before the keyboard state settles.
+    list.props.onScroll(scrollEvent(280, 1360));
     list.props.onLayout();
     jest.runOnlyPendingTimers();
   });
@@ -272,33 +276,82 @@ it.each(['ios', 'android'] as const)('keeps following the latest messages as the
   act(() => renderer.update(renderChat()));
   act(() => { jest.runOnlyPendingTimers(); });
   expect(scrollToEnd).toHaveBeenCalledWith({ animated: true });
+  expect(list.props.keyboardDismissMode).toBe('none');
+  expect(list.props.keyboardShouldPersistTaps).toBe('handled');
   expect(textContent(renderer)).not.toContain('New messages ↓');
   expect(renderer.root.findByProps({ testID: 'chat-composer' }).props.value).toBe('First line\nSecond line\nThird line');
+
+  scrollToEnd.mockClear();
+  mockUseKeyboardState.mockImplementation((selector: any) => selector({ height: 0, isVisible: false }));
+  act(() => renderer.update(renderChat()));
+  act(() => {
+    // Android can report momentum from the preceding animated jump to the latest message.
+    list.props.onMomentumScrollBegin();
+    list.props.onScroll(scrollEvent(600, 1360));
+    list.props.onMomentumScrollEnd(scrollEvent(600, 1360));
+    list.props.onLayout();
+    jest.runOnlyPendingTimers();
+  });
+  expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
   act(() => renderer.unmount());
 });
 
 it('preserves older-message reading while typing and offers an explicit jump for new messages', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  mockUseKeyboardState.mockImplementation((selector: any) => selector({ height: 320, isVisible: true }));
   const scrollToEnd = jest.spyOn(FlatList.prototype, 'scrollToEnd').mockImplementation(() => {});
-  let controller = baseController();
+  const loadOlder = jest.fn().mockResolvedValue(undefined);
+  let controller = { ...baseController(2), hasMoreBefore: true, loadOlder };
   const renderChat = () => (
     <TripChat header={null} controller={controller} currentUserId="u1" isOwner={false} canSend />
   );
   let renderer: any;
   await act(async () => { renderer = TestRenderer.create(renderChat()); });
   let list = renderer.root.findByProps({ testID: 'trip-chat-list' });
+  act(() => { jest.runOnlyPendingTimers(); });
+  scrollToEnd.mockClear();
+  const composer = renderer.root.findByType(TextInput);
   act(() => {
-    list.props.onScroll(scrollEvent(600, 1400));
+    list.props.onScroll(scrollEvent(280, 1720));
+    composer.props.onFocus();
+    list.props.onLayout();
     list.props.onScrollBeginDrag();
-    list.props.onScroll(scrollEvent(600, 800));
+    list.props.onScrollEndDrag(scrollEvent(280, 1710));
+    list.props.onMomentumScrollBegin();
+    list.props.onScroll(scrollEvent(280, 800));
+    list.props.onMomentumScrollEnd(scrollEvent(280, 800));
+    composer.props.onChangeText('Still typing\nSecond line');
   });
-  mockUseKeyboardState.mockImplementation((selector: any) => selector({ height: 320, isVisible: true }));
+  expect(list.props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 1 });
+
+  const earlier = renderer.root.findByProps({ testID: 'chat-load-older' });
+  await act(async () => { await earlier.props.onPress(); });
+  expect(loadOlder).toHaveBeenCalledTimes(1);
   controller = {
     ...controller,
-    messages: [...controller.messages, { ...controller.messages[0], id: 'm3', client_message_id: 'c3', sequence: 3 }],
+    messages: [
+      { ...controller.messages[0], id: 'm0', client_message_id: 'c0', sequence: 1, text: 'Earlier details' },
+      ...controller.messages,
+    ],
   };
   act(() => renderer.update(renderChat()));
   list = renderer.root.findByProps({ testID: 'trip-chat-list' });
   act(() => {
+    list.props.onContentSizeChange();
+    jest.runOnlyPendingTimers();
+  });
+  expect(scrollToEnd).not.toHaveBeenCalled();
+  expect(textContent(renderer)).not.toContain('New messages ↓');
+
+  controller = {
+    ...controller,
+    messages: [...controller.messages, { ...controller.messages[0], id: 'm3', client_message_id: 'c3', sequence: 4 }],
+  };
+  act(() => renderer.update(renderChat()));
+  list = renderer.root.findByProps({ testID: 'trip-chat-list' });
+  act(() => {
+    // A layout change can report an offset at the bottom without a user scroll.
+    list.props.onScroll(scrollEvent(200, 1800));
     list.props.onLayout();
     list.props.onContentSizeChange();
     jest.runOnlyPendingTimers();
@@ -306,12 +359,42 @@ it('preserves older-message reading while typing and offers an explicit jump for
   expect(scrollToEnd).not.toHaveBeenCalled();
   expect(textContent(renderer)).toContain('New messages ↓');
   const jump = renderer.root.findByProps({ accessibilityLabel: 'Jump to latest messages' });
-  act(() => jump.props.onPress());
+  act(() => {
+    jump.props.onPress();
+    jest.runOnlyPendingTimers();
+  });
   expect(scrollToEnd).toHaveBeenCalledWith({ animated: true });
+  expect(textContent(renderer)).not.toContain('New messages ↓');
+  expect(composer.props.value).toBe('Still typing\nSecond line');
+  act(() => renderer.unmount());
+});
+
+it('preserves history when web scrolling arrives without drag events', async () => {
+  jest.replaceProperty(Platform, 'OS', 'web');
+  const scrollToEnd = jest.spyOn(FlatList.prototype, 'scrollToEnd').mockImplementation(() => {});
+  const controller = baseController();
+  let renderer: any;
+  await act(async () => {
+    renderer = TestRenderer.create(
+      <TripChat header={null} controller={controller} currentUserId="u1" isOwner={false} canSend />,
+    );
+  });
+  act(() => { jest.runOnlyPendingTimers(); });
+  scrollToEnd.mockClear();
+
+  const list = renderer.root.findByProps({ testID: 'trip-chat-list' });
+  act(() => {
+    list.props.onScroll(scrollEvent(600, 800));
+    list.props.onLayout();
+    jest.runOnlyPendingTimers();
+  });
+  expect(scrollToEnd).not.toHaveBeenCalled();
   act(() => renderer.unmount());
 });
 
 it('highlights the message selected by a notification deep link', async () => {
+  const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => {});
+  const scrollToEnd = jest.spyOn(FlatList.prototype, 'scrollToEnd').mockImplementation(() => {});
   const controller = baseController();
   let renderer: any;
   await act(async () => {
@@ -332,6 +415,12 @@ it('highlights the message selected by a notification deep link', async () => {
   expect(bubble.props.style).toEqual(expect.arrayContaining([
     expect.objectContaining({ borderWidth: 2 }),
   ]));
+  act(() => {
+    renderer.root.findByProps({ testID: 'trip-chat-list' }).props.onLayout();
+    jest.runOnlyPendingTimers();
+  });
+  expect(scrollToIndex).toHaveBeenCalledWith({ index: 0, animated: false, viewPosition: 0.5 });
+  expect(scrollToEnd).not.toHaveBeenCalled();
   act(() => renderer.unmount());
 });
 

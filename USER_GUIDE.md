@@ -736,8 +736,9 @@ claims the profile.
   the account, so it follows you between phone and web. Messages you send do not count as unread.
 - Messages are plain text and can contain up to **2,000 characters**. A message appears immediately
   while it is being saved; if the network request fails, tap **Retry** on that message.
-- On Android, the message box and **Send** or **Save** sit above the keyboard. You can scroll through
-  the conversation while composing or editing a message.
+- On Android and iOS, the message box and **Send** or **Save** sit above the keyboard. If you're at
+  the bottom, the newest messages stay in view as you type. You can scroll through earlier messages
+  while composing or editing a draft with the keyboard open.
 - Tap one of **your own** saved messages to **Edit message** or **Delete message**. You can do this at
   any time while you still belong to the group. An edit is marked *edited*. Deletion permanently
   removes the original text and leaves a **Message deleted** placeholder for conversation order.

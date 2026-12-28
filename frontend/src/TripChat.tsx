@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -50,6 +50,14 @@ type Props = {
 };
 
 type ConfirmState = { kind: 'message'; messageId: string } | { kind: 'history' } | null;
+type ScrollPhase = 'idle' | 'dragging' | 'released' | 'momentum';
+
+// Skip the list header when keeping a message in place as earlier messages load.
+const VISIBLE_MESSAGE_POSITION = { minIndexForVisible: 1 };
+
+function isUserScrollActive(phase: ScrollPhase) {
+  return phase === 'dragging' || phase === 'momentum';
+}
 
 const CONNECTION_LABELS: Record<ChatConnectionState['status'], string> = {
   connecting: 'Connecting',
@@ -75,9 +83,11 @@ export default function TripChat({
   const keyboard = useAppKeyboardState();
   const toast = useToast();
   const listRef = useRef<FlatList<LocalChatMessage>>(null);
-  const initialScrollDone = useRef(false);
-  const nearBottom = useRef(true);
-  const lastScrollOffset = useRef(0);
+  const hasShownMessages = useRef(false);
+  const followingLatest = useRef(true);
+  const scrollPhase = useRef<ScrollPhase>('idle');
+  const webScrollOffset = useRef(0);
+  const followFrame = useRef<number | null>(null);
   const lastMarked = useRef(0);
   const controllerRef = useRef(controller);
   const focusedMessageId = useRef<string | null>(null);
@@ -90,6 +100,8 @@ export default function TripChat({
   const [showJump, setShowJump] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [composerFocused, setComposerFocused] = useState(false);
+  const latestMessage = controller.messages[controller.messages.length - 1];
+  const latestMessageKey = latestMessage ? chatMessageKey(latestMessage) : null;
 
   const { connection } = controller;
   const permanentlyUnavailable = connection.status === 'unavailable' && connection.attempt === 0;
@@ -125,56 +137,108 @@ export default function TripChat({
 
   controllerRef.current = controller;
 
+  const cancelFollow = useCallback(() => {
+    if (followFrame.current === null) return;
+    cancelAnimationFrame(followFrame.current);
+    followFrame.current = null;
+  }, []);
+
+  const followLatestAfterLayout = useCallback((animated = false) => {
+    if (!followingLatest.current || isUserScrollActive(scrollPhase.current)) return;
+    cancelFollow();
+    followFrame.current = requestAnimationFrame(() => {
+      followFrame.current = null;
+      if (!followingLatest.current || isUserScrollActive(scrollPhase.current)) return;
+      scrollPhase.current = 'idle';
+      listRef.current?.scrollToEnd({ animated });
+    });
+  }, [cancelFollow]);
+
+  useEffect(() => cancelFollow, [cancelFollow]);
+
   useEffect(() => {
-    if (!controller.messages.length) {
-      initialScrollDone.current = false;
+    if (latestMessageKey === null) {
+      cancelFollow();
+      hasShownMessages.current = false;
+      followingLatest.current = true;
+      scrollPhase.current = 'idle';
       setShowJump(false);
       return;
     }
-    if (initialScrollDone.current && nearBottom.current) {
-      requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
-    } else if (initialScrollDone.current) {
+    if (followingLatest.current && !isUserScrollActive(scrollPhase.current)) {
+      followLatestAfterLayout(hasShownMessages.current);
+    } else if (hasShownMessages.current) {
       setShowJump(true);
     }
-  }, [controller.messages.length]);
+    hasShownMessages.current = true;
+  }, [cancelFollow, followLatestAfterLayout, latestMessageKey]);
 
   useEffect(() => {
     if (!focusMessageId || focusedMessageId.current === focusMessageId) return;
     const index = controller.messages.findIndex((message) => message.id === focusMessageId);
     if (index < 0) return;
     focusedMessageId.current = focusMessageId;
-    initialScrollDone.current = true;
-    nearBottom.current = index === controller.messages.length - 1;
+    cancelFollow();
+    scrollPhase.current = 'idle';
+    followingLatest.current = index === controller.messages.length - 1;
+    if (followingLatest.current) setShowJump(false);
     requestAnimationFrame(() => listRef.current?.scrollToIndex({
       index, animated: false, viewPosition: 0.5,
     }));
-  }, [controller.messages, focusMessageId]);
+  }, [cancelFollow, controller.messages, focusMessageId]);
 
-  useEffect(() => {
-    if (!keyboard.isVisible || !nearBottom.current) return;
-    requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: false }));
-  }, [keyboard.height, keyboard.isVisible]);
-
-  const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+  const updateFollowPosition = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-    const didScroll = Math.abs(contentOffset.y - lastScrollOffset.current) > 1;
-    lastScrollOffset.current = contentOffset.y;
-    const isNearBottom = contentSize.height - contentOffset.y - layoutMeasurement.height < 120;
-    if (!initialScrollDone.current && !isNearBottom) return;
-    // Resizing the keyboard or composer changes the bottom distance without scrolling the list.
-    if (!isNearBottom && !didScroll) return;
-    initialScrollDone.current = true;
-    nearBottom.current = isNearBottom;
-    if (nearBottom.current) setShowJump(false);
+    const distanceFromBottom = contentSize.height - contentOffset.y - layoutMeasurement.height;
+    followingLatest.current = distanceFromBottom <= SPACING.xl;
+    if (followingLatest.current) setShowJump(false);
   };
 
-  const scrollAfterLayout = () => {
-    if (!controller.messages.length) return;
-    requestAnimationFrame(() => {
-      if (!initialScrollDone.current || nearBottom.current) {
-        listRef.current?.scrollToEnd({ animated: false });
-      }
-    });
+  const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (Platform.OS === 'web') {
+      // Browser wheel and scrollbar events can arrive without a drag event.
+      const offset = event.nativeEvent.contentOffset.y;
+      const didScroll = Math.abs(offset - webScrollOffset.current) > 1;
+      webScrollOffset.current = offset;
+      if (didScroll) updateFollowPosition(event);
+    } else if (isUserScrollActive(scrollPhase.current)) {
+      updateFollowPosition(event);
+    }
+  };
+
+  const onScrollBeginDrag = () => {
+    scrollPhase.current = 'dragging';
+    cancelFollow();
+  };
+
+  const onScrollEndDrag = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (scrollPhase.current !== 'dragging') return;
+    updateFollowPosition(event);
+    scrollPhase.current = 'released';
+  };
+
+  const onMomentumScrollBegin = () => {
+    // Android also emits momentum events for programmatic animated scrolls.
+    if (scrollPhase.current !== 'released') return;
+    scrollPhase.current = 'momentum';
+    cancelFollow();
+  };
+
+  const onMomentumScrollEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (scrollPhase.current !== 'momentum') return;
+    updateFollowPosition(event);
+    scrollPhase.current = 'idle';
+  };
+
+  const onListLayoutChange = () => {
+    if (latestMessageKey !== null) followLatestAfterLayout();
+  };
+
+  const jumpToLatest = () => {
+    scrollPhase.current = 'idle';
+    followingLatest.current = true;
+    setShowJump(false);
+    followLatestAfterLayout(true);
   };
 
   const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 60 }).current;
@@ -209,7 +273,7 @@ export default function TripChat({
       const result = await controller.send(text);
       if (result.created) {
         setDraft('');
-        requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
+        jumpToLatest();
       }
       if (!result.sent && result.error) {
         const message = connection.status === 'offline' && result.created
@@ -448,9 +512,13 @@ export default function TripChat({
         ListHeaderComponent={listHeader}
         contentContainerStyle={styles.listContent}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+        keyboardDismissMode="none"
+        maintainVisibleContentPosition={Platform.OS === 'web' ? undefined : VISIBLE_MESSAGE_POSITION}
         onScroll={onScroll}
-        onScrollBeginDrag={() => { initialScrollDone.current = true; }}
+        onScrollBeginDrag={onScrollBeginDrag}
+        onScrollEndDrag={onScrollEndDrag}
+        onMomentumScrollBegin={onMomentumScrollBegin}
+        onMomentumScrollEnd={onMomentumScrollEnd}
         scrollEventThrottle={100}
         onViewableItemsChanged={onViewableItemsChanged}
         viewabilityConfig={viewabilityConfig}
@@ -459,19 +527,15 @@ export default function TripChat({
             offset: Math.max(0, index * averageItemLength), animated: false,
           });
         }}
-        onContentSizeChange={scrollAfterLayout}
-        onLayout={scrollAfterLayout}
+        onContentSizeChange={onListLayoutChange}
+        onLayout={onListLayoutChange}
         testID="trip-chat-list"
       />
 
       <View style={styles.composerContainer} testID="trip-chat-composer">
         {showJump ? (
           <Pressable
-            onPress={() => {
-              listRef.current?.scrollToEnd({ animated: true });
-              nearBottom.current = true;
-              setShowJump(false);
-            }}
+            onPress={jumpToLatest}
             accessibilityRole="button"
             accessibilityLabel="Jump to latest messages"
             style={[styles.jump, { backgroundColor: colors.primary }]}
@@ -541,12 +605,7 @@ export default function TripChat({
               blurOnSubmit={false}
               textAlignVertical="top"
               style={[styles.input, { color: colors.textMain }]}
-              onFocus={() => {
-                setComposerFocused(true);
-                if (nearBottom.current) {
-                  requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
-                }
-              }}
+              onFocus={() => setComposerFocused(true)}
               onBlur={() => setComposerFocused(false)}
               onKeyPress={(event: any) => {
                 if (Platform.OS === 'web' && event.nativeEvent.key === 'Enter' && !event.nativeEvent.shiftKey) {
@@ -669,7 +728,7 @@ const styles = StyleSheet.create({
   },
   emptyMark: { width: 60, height: 60, borderRadius: 30, alignItems: 'center', justifyContent: 'center' },
   jump: {
-    position: 'absolute', alignSelf: 'center', bottom: 92, zIndex: 2, paddingHorizontal: SPACING.md,
+    position: 'absolute', alignSelf: 'center', bottom: '100%', marginBottom: SPACING.sm, zIndex: 2, paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm, borderRadius: RADIUS.pill,
   },
   composerContainer: { zIndex: 1, elevation: 1 },
